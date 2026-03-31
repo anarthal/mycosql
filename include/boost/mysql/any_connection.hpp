@@ -27,6 +27,9 @@
 #include <boost/mysql/impl/internal/sansio/connection_state.hpp>
 
 #include <boost/assert.hpp>
+#include <boost/capy/concept/executor.hpp>
+#include <boost/capy/ex/execution_context.hpp>
+#include <boost/capy/ex/executor_ref.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/optional/optional.hpp>
 #include <boost/system/result.hpp>
@@ -156,11 +159,16 @@ class any_connection
 #endif
 
     BOOST_MYSQL_DECL
-    static std::unique_ptr<detail::engine> create_engine(asio::any_io_executor ex, asio::ssl::context* ctx);
+    static std::unique_ptr<detail::mysql_stream> create_variant_stream(
+        capy::execution_context& ctx
+        /*, asio::ssl::context* ctx*/
+    );
 
-    // Used by tests
-    any_connection(std::unique_ptr<detail::engine> eng, any_connection_params params)
-        : impl_(params.initial_buffer_size, params.max_buffer_size, std::move(eng))
+    any_connection(std::unique_ptr<detail::mysql_stream> stream, any_connection_params params)
+        : impl_(new impl_t{
+              std::move(stream),
+              {params.initial_buffer_size, params.max_buffer_size, stream->supports_tls()}
+    })
     {
     }
 
@@ -174,8 +182,8 @@ public:
      * You can configure extra parameters, like the SSL context and buffer sizes, by passing
      * an \ref any_connection_params object to this constructor.
      */
-    any_connection(boost::asio::any_io_executor ex, any_connection_params params = {})
-        : any_connection(create_engine(std::move(ex), params.ssl_context), params)
+    template <capy::Executor Ex>
+    any_connection(const Ex& ex, any_connection_params params = {}) : any_connection(ex.context(), params)
     {
     }
 
@@ -191,17 +199,8 @@ public:
      * This function participates in overload resolution only if `ExecutionContext`
      * satisfies the `ExecutionContext` requirements imposed by Boost.Asio.
      */
-    template <
-        class ExecutionContext
-#ifndef BOOST_MYSQL_DOXYGEN
-        ,
-        class = typename std::enable_if<std::is_convertible<
-            decltype(std::declval<ExecutionContext&>().get_executor()),
-            asio::any_io_executor>::value>::type
-#endif
-        >
-    any_connection(ExecutionContext& ctx, any_connection_params params = {})
-        : any_connection(ctx.get_executor(), params)
+    any_connection(capy::execution_context& ctx, any_connection_params params = {})
+        : any_connection(create_variant_stream(ctx), params)
     {
     }
 

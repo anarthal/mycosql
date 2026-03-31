@@ -50,8 +50,8 @@ class engine
     std::unique_ptr<mysql_stream> stream_;
 
 public:
+    engine(std::unique_ptr<mysql_stream> stream) noexcept : stream_(std::move(stream)) {}
     ~engine() {}
-    bool supports_ssl() const { return stream_->supports_tls(); }
     capy::io_task<> run(any_resumable_ref resumable)
     {
         // Start the operation
