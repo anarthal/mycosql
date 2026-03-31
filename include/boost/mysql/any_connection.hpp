@@ -9,41 +9,32 @@
 #define BOOST_MYSQL_ANY_CONNECTION_HPP
 
 #include <boost/mysql/any_address.hpp>
-#include <boost/mysql/character_set.hpp>
 #include <boost/mysql/connect_params.hpp>
 #include <boost/mysql/defaults.hpp>
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/execution_state.hpp>
-#include <boost/mysql/metadata_mode.hpp>
-#include <boost/mysql/rows_view.hpp>
-#include <boost/mysql/statement.hpp>
 #include <boost/mysql/string_view.hpp>
-#include <boost/mysql/with_diagnostics.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/algo_params.hpp>
+#include <boost/mysql/detail/any_execution_request.hpp>
 #include <boost/mysql/detail/config.hpp>
 #include <boost/mysql/detail/connect_params_helpers.hpp>
-#include <boost/mysql/detail/connection_impl.hpp>
 #include <boost/mysql/detail/engine.hpp>
 #include <boost/mysql/detail/execution_concepts.hpp>
-#include <boost/mysql/detail/ssl_fwd.hpp>
-#include <boost/mysql/detail/throw_on_error_loc.hpp>
+#include <boost/mysql/detail/execution_processor/execution_processor.hpp>
 
-#include <boost/asio/any_io_executor.hpp>
-#include <boost/asio/deferred.hpp>
+#include <boost/mysql/impl/internal/sansio/connection_state.hpp>
+
 #include <boost/assert.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/optional/optional.hpp>
 #include <boost/system/result.hpp>
 
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 namespace boost {
 namespace mysql {
@@ -60,26 +51,26 @@ class stage_response;
  */
 struct any_connection_params
 {
-    /**
-     * \brief An external SSL context containing options to configure TLS.
-     * \details
-     * Relevant only for SSL connections (those that result on \ref
-     * any_connection::uses_ssl returning `true`).
-     * \n
-     * If the connection is configured to use TLS, an internal `asio::ssl::stream`
-     * object will be created. If this member is set to a non-null value,
-     * this internal object will be initialized using the passed context.
-     * This is the only way to configure TLS options in `any_connection`.
-     * \n
-     * If the connection is configured to use TLS and this member is `nullptr`,
-     * an internal `asio::ssl::context` object with suitable default options
-     * will be created.
-     *
-     * \par Object lifetimes
-     * If set to non-null, the pointee object must be kept alive until
-     * all \ref any_connection objects constructed from `*this` are destroyed.
-     */
-    asio::ssl::context* ssl_context{};
+    // /**
+    //  * \brief An external SSL context containing options to configure TLS.
+    //  * \details
+    //  * Relevant only for SSL connections (those that result on \ref
+    //  * any_connection::uses_ssl returning `true`).
+    //  * \n
+    //  * If the connection is configured to use TLS, an internal `asio::ssl::stream`
+    //  * object will be created. If this member is set to a non-null value,
+    //  * this internal object will be initialized using the passed context.
+    //  * This is the only way to configure TLS options in `any_connection`.
+    //  * \n
+    //  * If the connection is configured to use TLS and this member is `nullptr`,
+    //  * an internal `asio::ssl::context` object with suitable default options
+    //  * will be created.
+    //  *
+    //  * \par Object lifetimes
+    //  * If set to non-null, the pointee object must be kept alive until
+    //  * all \ref any_connection objects constructed from `*this` are destroyed.
+    //  */
+    // asio::ssl::context* ssl_context{};
 
     /**
      * \brief The initial size of the connection's buffer, in bytes.
@@ -151,7 +142,14 @@ struct any_connection_params
  */
 class any_connection
 {
-    detail::connection_impl impl_;
+    // TODO: reduce this
+    struct impl_t
+    {
+        detail::engine eng;
+        detail::connection_state st;
+    };
+
+    std::unique_ptr<impl_t> impl_;
 
 #ifndef BOOST_MYSQL_DOXYGEN
     friend struct detail::access;
@@ -231,15 +229,15 @@ public:
      */
     ~any_connection() = default;
 
-    /// The executor type associated to this object.
-    using executor_type = asio::any_io_executor;
+    // /// The executor type associated to this object.
+    // using executor_type = asio::any_io_executor;
 
-    /**
-     * \brief Retrieves the executor associated to this object.
-     * \par Exception safety
-     * No-throw guarantee.
-     */
-    executor_type get_executor() noexcept { return impl_.get_engine().get_executor(); }
+    // /**
+    //  * \brief Retrieves the executor associated to this object.
+    //  * \par Exception safety
+    //  * No-throw guarantee.
+    //  */
+    // executor_type get_executor() noexcept { return impl_.get_engine().get_executor(); }
 
     /**
      * \brief Returns whether the connection negotiated the use of SSL or not.
@@ -254,7 +252,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    bool uses_ssl() const noexcept { return impl_.ssl_active(); }
+    bool uses_ssl() const noexcept { return impl_->st.data().tls_active; }
 
     /**
      * \brief Returns whether backslashes are being treated as escape sequences.
@@ -279,120 +277,122 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    bool backslash_escapes() const noexcept { return impl_.backslash_escapes(); }
+    bool backslash_escapes() const noexcept { return impl_->st.data().backslash_escapes; }
 
-    /**
-     * \brief Returns the character set used by this connection.
-     * \details
-     * Connections attempt to keep track of the current character set.
-     * Deficiencies in the protocol can cause the character set to be unknown, though.
-     * When the character set is known, this function returns
-     * the character set currently in use. Otherwise, returns \ref client_errc::unknown_character_set.
-     * \n
-     * The following functions can modify the return value of this function: \n
-     *   \li Prior to connection, the character set is always unknown.
-     *   \li \ref connect and \ref async_connect may set the current character set
-     *       to a known value, depending on the requested collation.
-     *   \li \ref set_character_set always and \ref async_set_character_set always
-     *       set the current character set to the passed value.
-     *   \li \ref reset_connection and \ref async_reset_connection always makes the current character
-     *       unknown.
-     *
-     * \par Avoid changing the character set directly
-     * If you change the connection's character set directly using SQL statements
-     * like `"SET NAMES utf8mb4"`, the client has no way to track this change,
-     * and this function will return incorrect results.
-     *
-     * \par Errors
-     * \li \ref client_errc::unknown_character_set if the current character set is unknown.
-     *
-     * \par Exception safety
-     * No-throw guarantee.
-     */
-    system::result<character_set> current_character_set() const noexcept
-    {
-        return impl_.current_character_set();
-    }
+    // /**
+    //  * \brief Returns the character set used by this connection.
+    //  * \details
+    //  * Connections attempt to keep track of the current character set.
+    //  * Deficiencies in the protocol can cause the character set to be unknown, though.
+    //  * When the character set is known, this function returns
+    //  * the character set currently in use. Otherwise, returns \ref client_errc::unknown_character_set.
+    //  * \n
+    //  * The following functions can modify the return value of this function: \n
+    //  *   \li Prior to connection, the character set is always unknown.
+    //  *   \li \ref connect and \ref async_connect may set the current character set
+    //  *       to a known value, depending on the requested collation.
+    //  *   \li \ref set_character_set always and \ref async_set_character_set always
+    //  *       set the current character set to the passed value.
+    //  *   \li \ref reset_connection and \ref async_reset_connection always makes the current character
+    //  *       unknown.
+    //  *
+    //  * \par Avoid changing the character set directly
+    //  * If you change the connection's character set directly using SQL statements
+    //  * like `"SET NAMES utf8mb4"`, the client has no way to track this change,
+    //  * and this function will return incorrect results.
+    //  *
+    //  * \par Errors
+    //  * \li \ref client_errc::unknown_character_set if the current character set is unknown.
+    //  *
+    //  * \par Exception safety
+    //  * No-throw guarantee.
+    //  */
+    // system::result<character_set> current_character_set() const noexcept
+    // {
+    //     return impl_.current_character_set();
+    // }
 
-    /**
-     * \brief Returns format options suitable to format SQL according to the current connection configuration.
-     * \details
-     * If the current character set is known (as given by \ref current_character_set), returns
-     * a value suitable to be passed to SQL formatting functions. Otherwise, returns an error.
-     *
-     * \par Errors
-     * \li \ref client_errc::unknown_character_set if the current character set is unknown.
-     *
-     * \par Exception safety
-     * No-throw guarantee.
-     */
-    system::result<format_options> format_opts() const noexcept
-    {
-        auto res = current_character_set();
-        if (res.has_error())
-            return res.error();
-        return format_options{res.value(), backslash_escapes()};
-    }
+    // /**
+    //  * \brief Returns format options suitable to format SQL according to the current connection
+    //  configuration.
+    //  * \details
+    //  * If the current character set is known (as given by \ref current_character_set), returns
+    //  * a value suitable to be passed to SQL formatting functions. Otherwise, returns an error.
+    //  *
+    //  * \par Errors
+    //  * \li \ref client_errc::unknown_character_set if the current character set is unknown.
+    //  *
+    //  * \par Exception safety
+    //  * No-throw guarantee.
+    //  */
+    // system::result<format_options> format_opts() const noexcept
+    // {
+    //     auto res = current_character_set();
+    //     if (res.has_error())
+    //         return res.error();
+    //     return format_options{res.value(), backslash_escapes()};
+    // }
 
-    /**
-     * \brief Returns the current metadata mode that this connection is using.
-     * \details
-     * \par Exception safety
-     * No-throw guarantee.
-     *
-     * \returns The metadata mode that will be used for queries and statement executions.
-     */
-    metadata_mode meta_mode() const noexcept { return impl_.meta_mode(); }
+    // /**
+    //  * \brief Returns the current metadata mode that this connection is using.
+    //  * \details
+    //  * \par Exception safety
+    //  * No-throw guarantee.
+    //  *
+    //  * \returns The metadata mode that will be used for queries and statement executions.
+    //  */
+    // metadata_mode meta_mode() const noexcept { return impl_->st.data().meta_mode; }
 
-    /**
-     * \brief Sets the metadata mode.
-     * \details
-     * Will affect any query and statement executions performed after the call.
-     *
-     * \par Exception safety
-     * No-throw guarantee.
-     *
-     * \par Preconditions
-     * No asynchronous operation should be outstanding when this function is called.
-     *
-     * \param v The new metadata mode.
-     */
-    void set_meta_mode(metadata_mode v) noexcept { impl_.set_meta_mode(v); }
+    // /**
+    //  * \brief Sets the metadata mode.
+    //  * \details
+    //  * Will affect any query and statement executions performed after the call.
+    //  *
+    //  * \par Exception safety
+    //  * No-throw guarantee.
+    //  *
+    //  * \par Preconditions
+    //  * No asynchronous operation should be outstanding when this function is called.
+    //  *
+    //  * \param v The new metadata mode.
+    //  */
+    // void set_meta_mode(metadata_mode v) noexcept { impl_.set_meta_mode(v); }
 
-    /**
-     * \brief Retrieves the connection id associated to the current session.
-     * \details
-     * If a session has been established, returns its associated connection id.
-     * If no session has been established (i.e. \ref async_connect hasn't been called yet)
-     * or the session has been terminated (i.e. \ref async_close has been called), an empty
-     * optional is returned.
-     *
-     * The connection id is a 4 byte value that uniquely identifies a client session
-     * at a given point in time. It can be used with the
-     * <a href="https://dev.mysql.com/doc/refman/8.4/en/kill.html">`KILL`</a> SQL statement
-     * to cancel queries and terminate connections.
-     *
-     * The server sends the connection id assigned to the current session as part of the
-     * handshake process. The value is stored and made available through this function.
-     * The same id can also be obtained by calling the
-     * <a
-     * href="https://dev.mysql.com/doc/refman/8.4/en/information-functions.html#function_connection-id">CONNECTION_ID()</a>
-     * SQL function. However, this function is faster and more reliable, since it does not entail
-     * communication with the server.
-     *
-     * This function is equivalent to the
-     * <a href="https://dev.mysql.com/doc/c-api/8.0/en/mysql-thread-id.html">`mysql_thread_id`</a> function
-     * in the C connector. This function works properly in 64-bit systems, as opposed to what
-     * the official docs suggest (see
-     * <a href="https://dev.mysql.com/doc/relnotes/mysql/5.7/en/news-5-7-5.html">this changelog</a>).
-     *
-     * It is safe to call this function while an async operation is outstanding, except for \ref async_connect
-     * and \ref async_close.
-     *
-     * \par Exception safety
-     * No-throw guarantee.
-     */
-    boost::optional<std::uint32_t> connection_id() const noexcept { return impl_.connection_id(); }
+    // /**
+    //  * \brief Retrieves the connection id associated to the current session.
+    //  * \details
+    //  * If a session has been established, returns its associated connection id.
+    //  * If no session has been established (i.e. \ref async_connect hasn't been called yet)
+    //  * or the session has been terminated (i.e. \ref async_close has been called), an empty
+    //  * optional is returned.
+    //  *
+    //  * The connection id is a 4 byte value that uniquely identifies a client session
+    //  * at a given point in time. It can be used with the
+    //  * <a href="https://dev.mysql.com/doc/refman/8.4/en/kill.html">`KILL`</a> SQL statement
+    //  * to cancel queries and terminate connections.
+    //  *
+    //  * The server sends the connection id assigned to the current session as part of the
+    //  * handshake process. The value is stored and made available through this function.
+    //  * The same id can also be obtained by calling the
+    //  * <a
+    //  * href="https://dev.mysql.com/doc/refman/8.4/en/information-functions.html#function_connection-id">CONNECTION_ID()</a>
+    //  * SQL function. However, this function is faster and more reliable, since it does not entail
+    //  * communication with the server.
+    //  *
+    //  * This function is equivalent to the
+    //  * <a href="https://dev.mysql.com/doc/c-api/8.0/en/mysql-thread-id.html">`mysql_thread_id`</a> function
+    //  * in the C connector. This function works properly in 64-bit systems, as opposed to what
+    //  * the official docs suggest (see
+    //  * <a href="https://dev.mysql.com/doc/relnotes/mysql/5.7/en/news-5-7-5.html">this changelog</a>).
+    //  *
+    //  * It is safe to call this function while an async operation is outstanding, except for \ref
+    //  async_connect
+    //  * and \ref async_close.
+    //  *
+    //  * \par Exception safety
+    //  * No-throw guarantee.
+    //  */
+    // boost::optional<std::uint32_t> connection_id() const noexcept { return impl_.connection_id(); }
 
     /**
      * \brief Establishes a connection to a MySQL server.
@@ -430,10 +430,18 @@ public:
      * The default collation (`utf8mb4_general_ci`) is the only one guaranteed to be in the set of well-known
      * collations.
      */
-    capy::io_task<diagnostics> connect(const connect_params& params);
-    // {
-    //     impl_.connect_v2(params, ec, diag);
-    // }
+    capy::io_task<diagnostics> connect(const connect_params& params)
+    {
+        detail::connect_algo_params p{
+            &params.server_address,
+            detail::make_hparams(params),
+            params.server_address.type() == address_type::unix_path
+        };
+        diagnostics diag;
+        auto ref = impl_->st.setup(diag, p);
+        auto [ec] = co_await impl_->eng.run(ref);
+        co_return {ec, std::move(diag)};
+    }
 
     /**
      * \brief Executes a text query or prepared statement.
@@ -451,7 +459,33 @@ public:
      * Metadata in `result` will be populated according to `this->meta_mode()`.
      */
     template <BOOST_MYSQL_EXECUTION_REQUEST ExecutionRequest, BOOST_MYSQL_RESULTS_TYPE ResultsType>
-    capy::io_task<diagnostics> execute(ExecutionRequest&& req, ResultsType& result);
+    capy::io_task<diagnostics> execute(ExecutionRequest&& req, ResultsType& result)
+    {
+        // Type-erase the request
+        auto req_ref = detail::execution_request_traits<std::decay_t<ExecutionRequest>>::make_request(
+            std::forward<ExecutionRequest>(req),
+            impl_->st.data().shared_fields
+        );
+
+        // Type-erase the results
+        auto* results_ref = &detail::access::get_impl(result).get_interface();
+
+        // Run the operation
+        return execute_impl(req, results_ref);
+    }
+
+    // TODO: hide this
+    capy::io_task<diagnostics> execute_impl(
+        detail::any_execution_request req,
+        detail::execution_processor* proc
+    )
+    {
+        detail::execute_algo_params p{req, proc};
+        diagnostics diag;
+        auto ref = impl_->st.setup(diag, p);
+        auto [ec] = co_await impl_->eng.run(ref);
+        co_return {ec, std::move(diag)};
+    }
     // {
     //     impl_.execute(std::forward<ExecutionRequest>(req), result, err, diag);
     // }
