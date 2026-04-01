@@ -62,7 +62,7 @@ class variant_stream final : public mysql_stream
     // TODO: UNIX
 
 public:
-    variant_stream(capy::execution_context& ctx) : mysql_stream(false), resolv_(ctx), sock_(ctx) {}
+    variant_stream(capy::execution_context& ctx) : mysql_stream(true), resolv_(ctx), sock_(ctx) {}
 
     capy::io_task<std::size_t> read_some(capy::mutable_buffer buff) override
     {
