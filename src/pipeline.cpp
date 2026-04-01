@@ -13,13 +13,13 @@
 #include <boost/mysql/detail/pipeline.hpp>
 #include <boost/mysql/detail/resultset_encoding.hpp>
 
-#include <boost/mysql/impl/internal/protocol/serialization.hpp>
-#include <boost/mysql/impl/internal/sansio/set_character_set.hpp>
-
 #include <boost/throw_exception.hpp>
 
 #include <span>
 #include <stdexcept>
+
+#include "mycosql_internal/protocol/serialization.hpp"
+#include "mycosql_internal/sansio/set_character_set.hpp"
 
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(std::string_view query)
 {

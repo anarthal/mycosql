@@ -7,11 +7,11 @@
 
 #include <boost/mysql/datetime.hpp>
 
-#include <boost/mysql/impl/internal/dt_to_string.hpp>
-
 #include <cstddef>
 #include <ostream>
 #include <string_view>
+
+#include "mycosql_internal/dt_to_string.hpp"
 
 std::ostream& boost::mysql::operator<<(std::ostream& os, const datetime& value)
 {

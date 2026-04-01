@@ -76,6 +76,7 @@ target_link_libraries(
 
 # Includes & features
 target_include_directories(boost_mycosql PUBLIC include)
+target_include_directories(boost_mycosql PRIVATE src)
 target_compile_features(boost_mycosql PUBLIC cxx_std_20)
 
 # TODO: remove

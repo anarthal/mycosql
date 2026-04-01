@@ -20,10 +20,6 @@
 #include <boost/mysql/detail/format_sql.hpp>
 #include <boost/mysql/detail/output_string.hpp>
 
-#include <boost/mysql/impl/internal/byte_to_hex.hpp>
-#include <boost/mysql/impl/internal/call_next_char.hpp>
-#include <boost/mysql/impl/internal/dt_to_string.hpp>
-
 #include <boost/charconv/from_chars.hpp>
 #include <boost/charconv/to_chars.hpp>
 #include <boost/system/result.hpp>
@@ -35,6 +31,10 @@
 #include <limits>
 #include <string>
 #include <string_view>
+
+#include "mycosql_internal/byte_to_hex.hpp"
+#include "mycosql_internal/call_next_char.hpp"
+#include "mycosql_internal/dt_to_string.hpp"
 
 namespace boost {
 namespace mysql {

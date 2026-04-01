@@ -20,8 +20,8 @@
 #include <boost/mysql/detail/connect_params_helpers.hpp>
 #include <boost/mysql/detail/engine.hpp>
 
-#include <boost/mysql/impl/internal/sansio/connection_state.hpp>
-#include <boost/mysql/impl/internal/variant_stream.hpp>
+#include "mycosql_internal/sansio/connection_state.hpp"
+#include "mycosql_internal/variant_stream.hpp"
 
 using namespace boost::mysql;
 namespace capy = boost::capy;

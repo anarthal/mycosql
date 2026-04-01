@@ -7,14 +7,14 @@
 
 #include <boost/mysql/field_view.hpp>
 
-#include <boost/mysql/impl/internal/byte_to_hex.hpp>
-#include <boost/mysql/impl/internal/dt_to_string.hpp>
-
 #include <boost/assert.hpp>
 
 #include <cstddef>
 #include <ostream>
 #include <string_view>
+
+#include "mycosql_internal/byte_to_hex.hpp"
+#include "mycosql_internal/dt_to_string.hpp"
 
 namespace boost {
 namespace mysql {

@@ -12,9 +12,9 @@
 
 #include <boost/mysql/detail/output_string.hpp>
 
-#include <boost/mysql/impl/internal/call_next_char.hpp>
-
 #include <string_view>
+
+#include "mycosql_internal/call_next_char.hpp"
 
 namespace boost {
 namespace mysql {

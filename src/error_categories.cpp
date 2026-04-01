@@ -11,7 +11,7 @@
 
 #include <boost/mysql/detail/config.hpp>
 
-#include <boost/mysql/impl/internal/error/server_error_to_string.hpp>
+#include "mycosql_internal/error/server_error_to_string.hpp"
 
 namespace boost {
 namespace mysql {
