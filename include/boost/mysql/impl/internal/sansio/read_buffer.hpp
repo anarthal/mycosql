@@ -15,7 +15,7 @@
 
 #include <boost/assert.hpp>
 #include <boost/config.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstddef>
 #include <cstdint>
@@ -78,13 +78,13 @@ public:
     std::size_t pending_size() const noexcept { return free_offset_ - pending_offset_; }
     std::size_t free_size() const noexcept { return buffer_.size() - free_offset_; }
 
-    span<const std::uint8_t> reserved_area() const noexcept { return {reserved_first(), reserved_size()}; }
-    span<const std::uint8_t> current_message() const noexcept
+    std::span<const std::uint8_t> reserved_area() const noexcept { return {reserved_first(), reserved_size()}; }
+    std::span<const std::uint8_t> current_message() const noexcept
     {
         return {current_message_first(), current_message_size()};
     }
-    span<const std::uint8_t> pending_area() const noexcept { return {pending_first(), pending_size()}; }
-    span<std::uint8_t> free_area() noexcept { return {free_first(), free_size()}; }
+    std::span<const std::uint8_t> pending_area() const noexcept { return {pending_first(), pending_size()}; }
+    std::span<std::uint8_t> free_area() noexcept { return {free_first(), free_size()}; }
 
     // Moves n bytes from the free to the processing area (e.g. they've been read)
     void move_to_pending(std::size_t length) noexcept

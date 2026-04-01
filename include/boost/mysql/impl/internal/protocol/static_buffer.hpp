@@ -11,12 +11,12 @@
 // A very simplified variable-length buffer with fixed max-size
 
 #include <boost/assert.hpp>
-#include <boost/core/span.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace boost {
 namespace mysql {
@@ -42,7 +42,7 @@ public:
     std::uint8_t* data() noexcept { return buffer_.data(); }
 
     // Modifiers
-    void append(span<const std::uint8_t> data) noexcept
+    void append(std::span<const std::uint8_t> data) noexcept
     {
         if (!data.empty())
         {

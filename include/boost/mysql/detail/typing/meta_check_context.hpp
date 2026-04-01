@@ -63,7 +63,7 @@ class meta_check_context
 {
     std::unique_ptr<std::ostringstream> errors_;
     std::size_t current_index_{};
-    span<const std::size_t> pos_map_;
+    std::span<const std::size_t> pos_map_;
     name_table_t name_table_;
     metadata_collection_view meta_{};
     bool nullability_checked_{};
@@ -87,7 +87,7 @@ class meta_check_context
 
 public:
     meta_check_context(
-        span<const std::size_t> pos_map,
+        std::span<const std::size_t> pos_map,
         name_table_t name_table,
         metadata_collection_view meta
     ) noexcept

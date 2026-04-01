@@ -36,7 +36,7 @@
 
 #include <boost/config.hpp>
 #include <boost/core/ignore_unused.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstddef>
 #include <cstdint>
@@ -46,7 +46,7 @@ namespace mysql {
 namespace detail {
 
 // OK packets (views because strings are non-owning)
-inline error_code deserialize_ok_packet(span<const std::uint8_t> msg, ok_view& output);  // for testing
+inline error_code deserialize_ok_packet(std::span<const std::uint8_t> msg, ok_view& output);  // for testing
 
 // Error packets (exposed for testing)
 struct err_view
@@ -55,12 +55,12 @@ struct err_view
     string_view error_message;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_error_packet(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     err_view& pack,
     bool has_sql_state = true
 );
 BOOST_ATTRIBUTE_NODISCARD inline error_code process_error_packet(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     db_flavor flavor,
     diagnostics& diag,
     bool has_sql_state = true
@@ -71,7 +71,7 @@ BOOST_ATTRIBUTE_NODISCARD inline error_code process_error_packet(
 // If the response is an OK packet, sets backslash_escapes according to the
 // OK packet's server status flags
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_ok_response(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     db_flavor flavor,
     diagnostics& diag,
     bool& backslash_escapes
@@ -79,7 +79,7 @@ BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_ok_response(
 
 // Column definition
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_column_definition(
-    span<const std::uint8_t> input,
+    std::span<const std::uint8_t> input,
     coldef_view& output
 );
 
@@ -91,11 +91,11 @@ struct prepare_stmt_response
     std::uint16_t num_params;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_prepare_stmt_response_impl(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     prepare_stmt_response& output
 );  // exposed for testing, doesn't take header into account
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_prepare_stmt_response(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     db_flavor flavor,
     prepare_stmt_response& output,
     diagnostics& diag
@@ -126,7 +126,7 @@ struct execute_response
     execute_response(error_code v) noexcept : type(type_t::error), data(v) {}
 };
 inline execute_response deserialize_execute_response(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     db_flavor flavor,
     diagnostics& diag
 );
@@ -141,26 +141,26 @@ struct row_message
     } type;
     union data_t
     {
-        span<const std::uint8_t> row;
+        std::span<const std::uint8_t> row;
         ok_view ok_pack;
         error_code err;
 
-        data_t(span<const std::uint8_t> row) noexcept : row(row) {}
+        data_t(std::span<const std::uint8_t> row) noexcept : row(row) {}
         data_t(const ok_view& ok_pack) noexcept : ok_pack(ok_pack) {}
         data_t(error_code err) noexcept : err(err) {}
     } data;
 
-    row_message(span<const std::uint8_t> row) noexcept : type(type_t::row), data(row) {}
+    row_message(std::span<const std::uint8_t> row) noexcept : type(type_t::row), data(row) {}
     row_message(const ok_view& ok_pack) noexcept : type(type_t::ok_packet), data(ok_pack) {}
     row_message(error_code v) noexcept : type(type_t::error), data(v) {}
 };
-inline row_message deserialize_row_message(span<const std::uint8_t> msg, db_flavor flavor, diagnostics& diag);
+inline row_message deserialize_row_message(std::span<const std::uint8_t> msg, db_flavor flavor, diagnostics& diag);
 
 inline error_code deserialize_row(
     resultset_encoding encoding,
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     metadata_collection_view meta,
-    span<field_view> output  // Should point to meta.size() field_view objects
+    std::span<field_view> output  // Should point to meta.size() field_view objects
 );
 
 // Server hello
@@ -174,11 +174,11 @@ struct server_hello
     string_view auth_plugin_name;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_server_hello_impl(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     server_hello& output
 );  // exposed for testing, doesn't take message header into account
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_server_hello(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     server_hello& output,
     diagnostics& diag
 );
@@ -187,10 +187,10 @@ BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_server_hello(
 struct auth_switch
 {
     string_view plugin_name;
-    span<const std::uint8_t> auth_data;
+    std::span<const std::uint8_t> auth_data;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_auth_switch(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     auth_switch& output
 );  // exposed for testing
 
@@ -210,12 +210,12 @@ struct handshake_server_response
         ok_view ok;
         error_code err;
         auth_switch auth_sw;
-        span<const std::uint8_t> more_data;
+        std::span<const std::uint8_t> more_data;
 
         data_t(const ok_view& ok) noexcept : ok(ok) {}
         data_t(error_code err) noexcept : err(err) {}
         data_t(auth_switch msg) noexcept : auth_sw(msg) {}
-        data_t(span<const std::uint8_t> more_data) noexcept : more_data(more_data) {}
+        data_t(std::span<const std::uint8_t> more_data) noexcept : more_data(more_data) {}
     } data;
 
     handshake_server_response(const ok_view& ok) noexcept : type(type_t::ok), data(ok) {}
@@ -223,13 +223,13 @@ struct handshake_server_response
     handshake_server_response(auth_switch auth_switch) noexcept : type(type_t::auth_switch), data(auth_switch)
     {
     }
-    handshake_server_response(span<const std::uint8_t> more_data) noexcept
+    handshake_server_response(std::span<const std::uint8_t> more_data) noexcept
         : type(type_t::auth_more_data), data(more_data)
     {
     }
 };
 inline handshake_server_response deserialize_handshake_server_response(
-    span<const std::uint8_t> buff,
+    std::span<const std::uint8_t> buff,
     db_flavor flavor,
     diagnostics& diag
 );
@@ -260,7 +260,7 @@ BOOST_INLINE_CONSTEXPR std::uint8_t ok_packet_header = 0x00;
 
 // OK packets
 boost::mysql::error_code boost::mysql::detail::deserialize_ok_packet(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     ok_view& output
 )
 {
@@ -300,7 +300,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_ok_packet(
 
 // Error packets
 boost::mysql::error_code boost::mysql::detail::deserialize_error_packet(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     err_view& output,
     bool has_sql_state
 )
@@ -336,7 +336,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_error_packet(
 }
 
 boost::mysql::error_code boost::mysql::detail::process_error_packet(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     db_flavor flavor,
     diagnostics& diag,
     bool has_sql_state
@@ -370,7 +370,7 @@ boost::mysql::error_code boost::mysql::detail::process_error_packet(
 
 // Column definition
 boost::mysql::error_code boost::mysql::detail::deserialize_column_definition(
-    span<const std::uint8_t> input,
+    std::span<const std::uint8_t> input,
     coldef_view& output
 )
 {
@@ -448,7 +448,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_column_definition(
 }
 
 boost::mysql::error_code boost::mysql::detail::deserialize_ok_response(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     db_flavor flavor,
     diagnostics& diag,
     bool& backslash_escapes
@@ -484,7 +484,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_ok_response(
 }
 
 boost::mysql::error_code boost::mysql::detail::deserialize_prepare_stmt_response_impl(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     prepare_stmt_response& output
 )
 {
@@ -521,7 +521,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_prepare_stmt_response
 }
 
 boost::mysql::error_code boost::mysql::detail::deserialize_prepare_stmt_response(
-    span<const std::uint8_t> message,
+    std::span<const std::uint8_t> message,
     db_flavor flavor,
     prepare_stmt_response& output,
     diagnostics& diag
@@ -549,7 +549,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_prepare_stmt_response
 
 // execute response
 boost::mysql::detail::execute_response boost::mysql::detail::deserialize_execute_response(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     db_flavor flavor,
     diagnostics& diag
 )
@@ -602,7 +602,7 @@ boost::mysql::detail::execute_response boost::mysql::detail::deserialize_execute
 }
 
 boost::mysql::detail::row_message boost::mysql::detail::deserialize_row_message(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     db_flavor flavor,
     diagnostics& diag
 )
@@ -636,7 +636,7 @@ boost::mysql::detail::row_message boost::mysql::detail::deserialize_row_message(
     {
         // An actual row
         ctx.rewind(1);  // keep the 'message type' byte, as it is part of the actual message
-        return span<const std::uint8_t>(ctx.first(), ctx.size());
+        return std::span<const std::uint8_t>(ctx.first(), ctx.size());
     }
 }
 
@@ -727,9 +727,9 @@ inline error_code deserialize_binary_row(
 
 boost::mysql::error_code boost::mysql::detail::deserialize_row(
     resultset_encoding encoding,
-    span<const std::uint8_t> buff,
+    std::span<const std::uint8_t> buff,
     metadata_collection_view meta,
-    span<field_view> output
+    std::span<field_view> output
 )
 {
     BOOST_ASSERT(meta.size() == output.size());
@@ -762,7 +762,7 @@ inline db_flavor parse_db_version(string_view version_string)
 }  // namespace boost
 
 boost::mysql::error_code boost::mysql::detail::deserialize_server_hello_impl(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     server_hello& output
 )
 {
@@ -833,19 +833,19 @@ boost::mysql::error_code boost::mysql::detail::deserialize_server_hello_impl(
 
     // Compose auth_plugin_data
     output.auth_plugin_data.clear();
-    output.auth_plugin_data.append(span<const std::uint8_t>(
+    output.auth_plugin_data.append(std::span<const std::uint8_t>(
         reinterpret_cast<const std::uint8_t*>(pack.auth_plugin_data_part_1.value.data()),
         pack.auth_plugin_data_part_1.value.size()
     ));
 
     // discard an extra trailing NULL byte
-    output.auth_plugin_data.append(span<const std::uint8_t>(auth2_data, auth2_length - 1));
+    output.auth_plugin_data.append(std::span<const std::uint8_t>(auth2_data, auth2_length - 1));
 
     return ctx.check_extra_bytes();
 }
 
 boost::mysql::error_code boost::mysql::detail::deserialize_server_hello(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     server_hello& output,
     diagnostics& diag
 )
@@ -884,7 +884,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_server_hello(
 // auth_switch
 BOOST_ATTRIBUTE_NODISCARD
 boost::mysql::error_code boost::mysql::detail::deserialize_auth_switch(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     auth_switch& output
 )
 {
@@ -916,7 +916,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_auth_switch(
 }
 
 boost::mysql::detail::handshake_server_response boost::mysql::detail::deserialize_handshake_server_response(
-    span<const std::uint8_t> buff,
+    std::span<const std::uint8_t> buff,
     db_flavor flavor,
     diagnostics& diag
 )

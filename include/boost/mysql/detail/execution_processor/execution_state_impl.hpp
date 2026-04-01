@@ -64,7 +64,7 @@ class execution_state_impl final : public execution_processor
     error_code on_meta_impl(const coldef_view&, bool, diagnostics&) override final;
 
     BOOST_MYSQL_DECL
-    error_code on_row_impl(span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>& fields)
+    error_code on_row_impl(std::span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>& fields)
         override final;
 
     BOOST_MYSQL_DECL

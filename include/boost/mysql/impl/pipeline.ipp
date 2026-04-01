@@ -21,7 +21,7 @@
 #include <boost/mysql/impl/internal/protocol/serialization.hpp>
 #include <boost/mysql/impl/internal/sansio/set_character_set.hpp>
 
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/throw_exception.hpp>
 
 #include <stdexcept>
@@ -39,7 +39,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(stri
 
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute_range(
     statement stmt,
-    span<const field_view> params
+    std::span<const field_view> params
 )
 {
     if (params.size() != stmt.num_params())

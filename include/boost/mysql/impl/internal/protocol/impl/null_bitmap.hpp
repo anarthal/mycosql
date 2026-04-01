@@ -12,7 +12,7 @@
 
 #include <boost/assert.hpp>
 #include <boost/config.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <algorithm>
 #include <cstddef>
@@ -48,11 +48,11 @@ public:
 
 class null_bitmap_generator
 {
-    span<const field_view> fields_;
+    std::span<const field_view> fields_;
     std::size_t current_{0};
 
 public:
-    null_bitmap_generator(span<const field_view> fields) noexcept : fields_(fields) {}
+    null_bitmap_generator(std::span<const field_view> fields) noexcept : fields_(fields) {}
     bool done() const { return current_ == fields_.size(); }
     std::uint8_t next()
     {

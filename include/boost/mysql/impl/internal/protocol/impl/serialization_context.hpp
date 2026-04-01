@@ -15,7 +15,7 @@
 
 #include <boost/assert.hpp>
 #include <boost/core/ignore_unused.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/endian/conversion.hpp>
 
 #include <algorithm>
@@ -52,7 +52,7 @@ class serialization_context
     // max_frame_size_ == -1 can be used to disable framing. Used for testing
     bool framing_enabled() const { return max_frame_size_ != disable_framing; }
 
-    void append_to_buffer(span<const std::uint8_t> contents)
+    void append_to_buffer(std::span<const std::uint8_t> contents)
     {
         // Check if the buffer has space for the given contents
         if (buffer_.size() + contents.size() > max_buffer_size_)
@@ -65,7 +65,7 @@ class serialization_context
 
     void append_header() { append_to_buffer(std::array<std::uint8_t, frame_header_size>{}); }
 
-    void add_impl(span<const std::uint8_t> content)
+    void add_impl(std::span<const std::uint8_t> content)
     {
         // Add the content in chunks, inserting space for headers where required
         std::size_t content_offset = 0;
@@ -130,7 +130,7 @@ public:
     void add(std::uint8_t value) { add_impl({&value, 1}); }
 
     // To be called by serialize() functions. Appends bytes to the buffer.
-    void add(span<const std::uint8_t> content) { add_impl(content); }
+    void add(std::span<const std::uint8_t> content) { add_impl(content); }
 
     // Make serialization_context compatible with output_string
     void append(const char* content, std::size_t size)
@@ -166,7 +166,7 @@ public:
             // Write the frame header
             BOOST_ASSERT(frame_first <= buffer_.size());
             serialize_frame_header(
-                span<std::uint8_t, frame_header_size>(buffer_.data() + offset, frame_header_size),
+                std::span<std::uint8_t, frame_header_size>(buffer_.data() + offset, frame_header_size),
                 frame_header{frame_size, seqnum++}
             );
 

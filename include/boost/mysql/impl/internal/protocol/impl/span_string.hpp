@@ -10,7 +10,7 @@
 
 #include <boost/mysql/string_view.hpp>
 
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstdint>
 
@@ -18,13 +18,13 @@ namespace boost {
 namespace mysql {
 namespace detail {
 
-inline string_view to_string(span<const std::uint8_t> v)
+inline string_view to_string(std::span<const std::uint8_t> v)
 {
     return string_view(reinterpret_cast<const char*>(v.data()), v.size());
 }
-inline span<const std::uint8_t> to_span(string_view v)
+inline std::span<const std::uint8_t> to_span(string_view v)
 {
-    return span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(v.data()), v.size());
+    return std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(v.data()), v.size());
 }
 
 }  // namespace detail

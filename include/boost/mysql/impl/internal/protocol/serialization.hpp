@@ -75,7 +75,7 @@ struct prepare_stmt_command
 struct execute_stmt_command
 {
     std::uint32_t statement_id;
-    span<const field_view> params;
+    std::span<const field_view> params;
 
     inline void serialize(serialization_context& ctx) const;
 };
@@ -94,7 +94,7 @@ struct login_request
     std::uint32_t max_packet_size;
     std::uint32_t collation_id;
     string_view username;
-    span<const std::uint8_t> auth_response;
+    std::span<const std::uint8_t> auth_response;
     string_view database;
     string_view auth_plugin_name;
 
@@ -114,7 +114,7 @@ struct ssl_request
 // Auth switch response
 struct auth_switch_response
 {
-    span<const std::uint8_t> auth_plugin_data;
+    std::span<const std::uint8_t> auth_plugin_data;
 
     void serialize(serialization_context& ctx) const { ctx.add(auth_plugin_data); }
 };

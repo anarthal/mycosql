@@ -19,7 +19,6 @@
 #include <boost/mysql/detail/output_string.hpp>
 
 #include <boost/config.hpp>
-#include <boost/core/span.hpp>
 #include <boost/system/result.hpp>
 
 #include <initializer_list>

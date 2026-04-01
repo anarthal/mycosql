@@ -12,7 +12,7 @@
 
 #include <boost/assert.hpp>
 #include <boost/charconv/to_chars.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstddef>
 #include <cstdint>
@@ -72,7 +72,7 @@ inline std::size_t date_to_string(
     std::uint16_t year,
     std::uint8_t month,
     std::uint8_t day,
-    span<char, 32> output
+    std::span<char, 32> output
 ) noexcept
 {
     // Worst-case output is 14 chars, extra space just in case
@@ -104,7 +104,7 @@ inline std::size_t datetime_to_string(
     std::uint8_t minute,
     std::uint8_t second,
     std::uint32_t microsecond,
-    span<char, 64> output
+    std::span<char, 64> output
 ) noexcept
 {
     // Worst-case output is 37 chars, extra space just in case
@@ -114,7 +114,7 @@ inline std::size_t datetime_to_string(
     char* end = it + output.size();
 
     // Date
-    it += date_to_string(year, month, day, span<char, 32>(it, 32));
+    it += date_to_string(year, month, day, std::span<char, 32>(it, 32));
 
     // Hour
     *it++ = ' ';
@@ -136,7 +136,7 @@ inline std::size_t datetime_to_string(
     return it - output.data();
 }
 
-inline std::size_t time_to_string(::boost::mysql::time value, span<char, 64> output) noexcept
+inline std::size_t time_to_string(::boost::mysql::time value, std::span<char, 64> output) noexcept
 {
     // Worst-case output is 34 chars, extra space just in case
 

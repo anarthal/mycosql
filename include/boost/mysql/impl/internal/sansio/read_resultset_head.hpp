@@ -25,7 +25,7 @@ namespace detail {
 inline error_code process_execution_response(
     connection_state_data& st,
     execution_processor& proc,
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     diagnostics& diag
 )
 {
@@ -45,7 +45,7 @@ inline error_code process_execution_response(
 
 inline error_code process_field_definition(
     execution_processor& proc,
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     diagnostics& diag
 )
 {

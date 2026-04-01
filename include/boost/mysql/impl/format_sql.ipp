@@ -183,7 +183,7 @@ inline void append_quoted_date(date d, format_context_base& ctx)
 {
     char buffer[34];
     buffer[0] = '\'';
-    std::size_t sz = detail::date_to_string(d.year(), d.month(), d.day(), span<char, 32>(buffer + 1, 32));
+    std::size_t sz = detail::date_to_string(d.year(), d.month(), d.day(), std::span<char, 32>(buffer + 1, 32));
     buffer[sz + 1] = '\'';
     access::get_impl(ctx).output.append(string_view(buffer, sz + 2));
 }
@@ -200,7 +200,7 @@ inline void append_quoted_datetime(datetime d, format_context_base& ctx)
         d.minute(),
         d.second(),
         d.microsecond(),
-        span<char, 64>(buffer + 1, 64)
+        std::span<char, 64>(buffer + 1, 64)
     );
     buffer[sz + 1] = '\'';
     access::get_impl(ctx).output.append(string_view(buffer, sz + 2));
@@ -210,7 +210,7 @@ inline void append_quoted_time(time t, format_context_base& ctx)
 {
     char buffer[66];
     buffer[0] = '\'';
-    std::size_t sz = time_to_string(t, span<char, 64>(buffer + 1, 64));
+    std::size_t sz = time_to_string(t, std::span<char, 64>(buffer + 1, 64));
     buffer[sz + 1] = '\'';
     access::get_impl(ctx).output.append(string_view(buffer, sz + 2));
 }
@@ -271,7 +271,7 @@ inline bool is_format_spec_char(char c)
 class format_state
 {
     format_context_base& ctx_;
-    span<const format_arg> args_;
+    std::span<const format_arg> args_;
 
     // Borrowed from fmt
     // 0: we haven't used any args yet
@@ -458,7 +458,7 @@ class format_state
     }
 
 public:
-    format_state(format_context_base& ctx, span<const format_arg> args) noexcept : ctx_(ctx), args_(args) {}
+    format_state(format_context_base& ctx, std::span<const format_arg> args) noexcept : ctx_(ctx), args_(args) {}
 
     void format(string_view format_str)
     {
@@ -548,7 +548,7 @@ void boost::mysql::format_context_base::format_arg(detail::formattable_ref_impl 
 void boost::mysql::detail::vformat_sql_to(
     format_context_base& ctx,
     constant_string_view format_str,
-    span<const format_arg> args
+    std::span<const format_arg> args
 )
 {
     detail::format_state(ctx, args).format(format_str.get());

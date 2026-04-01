@@ -54,14 +54,14 @@ boost::mysql::error_code boost::mysql::detail::execution_state_impl::
 }
 
 boost::mysql::error_code boost::mysql::detail::execution_state_impl::on_row_impl(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     const output_ref&,
     std::vector<field_view>& fields
 )
 
 {
     // add row storage
-    span<field_view> storage = add_fields(fields, meta_.size());
+    std::span<field_view> storage = add_fields(fields, meta_.size());
 
     // deserialize the row
     return deserialize_row(encoding(), msg, meta_, storage);

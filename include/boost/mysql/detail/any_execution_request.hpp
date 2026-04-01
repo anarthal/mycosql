@@ -11,7 +11,7 @@
 #include <boost/mysql/constant_string_view.hpp>
 #include <boost/mysql/string_view.hpp>
 
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstdint>
 #include <type_traits>
@@ -40,13 +40,13 @@ struct any_execution_request
         struct query_with_params_t
         {
             constant_string_view query;
-            span<const format_arg> args;
+            std::span<const format_arg> args;
         } query_with_params;
         struct stmt_t
         {
             std::uint32_t stmt_id;
             std::uint16_t num_params;
-            span<const field_view> params;
+            std::span<const field_view> params;
         } stmt;
 
         data_t(string_view q) noexcept : query(q) {}

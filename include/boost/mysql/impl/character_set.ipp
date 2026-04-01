@@ -27,7 +27,7 @@ inline bool in_range(unsigned char byte, unsigned char lower, unsigned char uppe
 }  // namespace mysql
 }  // namespace boost
 
-std::size_t boost::mysql::detail::next_char_utf8mb4(span<const unsigned char> input)
+std::size_t boost::mysql::detail::next_char_utf8mb4(std::span<const unsigned char> input)
 {
     // s[0]    s[1]    s[2]    s[3]    comment
     // 00-7F                           ascii

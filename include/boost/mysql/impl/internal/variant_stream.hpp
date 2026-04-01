@@ -20,7 +20,7 @@
 
 #include <boost/capy/ex/execution_context.hpp>
 #include <boost/capy/io_task.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/corosio/native/native_socket_option.hpp>
 #include <boost/corosio/resolver.hpp>
 #include <boost/corosio/resolver_results.hpp>

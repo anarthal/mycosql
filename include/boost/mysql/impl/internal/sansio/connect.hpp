@@ -8,6 +8,7 @@
 #ifndef BOOST_MYSQL_IMPL_INTERNAL_SANSIO_CONNECT_HPP
 #define BOOST_MYSQL_IMPL_INTERNAL_SANSIO_CONNECT_HPP
 
+#include <boost/mysql/any_address.hpp>
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
 
@@ -25,7 +26,7 @@ namespace detail {
 class connect_algo
 {
     int resume_point_{0};
-    const void* server_address_;
+    const any_address* server_address_;
     handshake_algo handshake_;
     error_code stored_ec_;
 

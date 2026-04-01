@@ -132,7 +132,7 @@ public:
      */
     template <std::size_t I = 0>
 #ifdef BOOST_MYSQL_DOXYGEN
-    boost::span<const StaticRow... [I]>
+    std::span<const StaticRow... [I]>
 #else
     detail::rows_span_t<I, StaticRow...>
 #endif

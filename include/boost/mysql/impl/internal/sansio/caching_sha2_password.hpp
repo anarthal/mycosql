@@ -24,7 +24,7 @@
 
 #include <boost/asio/ssl/error.hpp>
 #include <boost/container/small_vector.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/system/result.hpp>
 #include <boost/system/system_category.hpp>
 
@@ -48,8 +48,8 @@ static_assert(csha2p_hash_size == SHA256_DIGEST_LENGTH, "Buffer size mismatch");
 
 inline void csha2p_hash_password_impl(
     string_view password,
-    span<const std::uint8_t, scramble_size> scramble,
-    span<std::uint8_t, csha2p_hash_size> output
+    std::span<const std::uint8_t, scramble_size> scramble,
+    std::span<std::uint8_t, csha2p_hash_size> output
 )
 {
     // SHA(SHA(password_sha) concat scramble) XOR password_sha
@@ -75,7 +75,7 @@ inline void csha2p_hash_password_impl(
 
 inline static_buffer<max_hash_size> csha2p_hash_password(
     string_view password,
-    span<const std::uint8_t, scramble_size> scramble
+    std::span<const std::uint8_t, scramble_size> scramble
 )
 {
     // Empty passwords are not hashed
@@ -87,7 +87,7 @@ inline static_buffer<max_hash_size> csha2p_hash_password(
     csha2p_hash_password_impl(
         password,
         scramble,
-        span<std::uint8_t, csha2p_hash_size>(res.data(), csha2p_hash_size)
+        std::span<std::uint8_t, csha2p_hash_size>(res.data(), csha2p_hash_size)
     );
     return res;
 }
@@ -96,12 +96,12 @@ class csha2p_algo
 {
     int resume_point_{0};
 
-    static bool is_perform_full_auth(span<const std::uint8_t> server_data)
+    static bool is_perform_full_auth(std::span<const std::uint8_t> server_data)
     {
         return server_data.size() == 1u && server_data[0] == 4;
     }
 
-    static bool is_fast_auth_ok(span<const std::uint8_t> server_data)
+    static bool is_fast_auth_ok(std::span<const std::uint8_t> server_data)
     {
         return server_data.size() == 1u && server_data[0] == 3;
     }
@@ -110,8 +110,8 @@ class csha2p_algo
         connection_state_data& st,
         std::uint8_t& seqnum,
         string_view password,
-        span<const std::uint8_t, scramble_size> scramble,
-        span<const std::uint8_t> server_key
+        std::span<const std::uint8_t, scramble_size> scramble,
+        std::span<const std::uint8_t> server_key
     )
     {
         container::small_vector<std::uint8_t, 512> buff;
@@ -129,9 +129,9 @@ public:
 
     next_action resume(
         connection_state_data& st,
-        span<const std::uint8_t> server_data,
+        std::span<const std::uint8_t> server_data,
         string_view password,
-        span<const std::uint8_t, scramble_size> scramble,
+        std::span<const std::uint8_t, scramble_size> scramble,
         bool secure_channel,
         std::uint8_t& seqnum
     )

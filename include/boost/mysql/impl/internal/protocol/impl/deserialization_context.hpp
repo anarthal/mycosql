@@ -13,7 +13,7 @@
 #include <boost/mysql/string_view.hpp>
 
 #include <boost/assert.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstddef>
 #include <cstdint>
@@ -50,7 +50,7 @@ class deserialization_context
     const std::uint8_t* last_;
 
 public:
-    explicit deserialization_context(span<const std::uint8_t> data) noexcept
+    explicit deserialization_context(std::span<const std::uint8_t> data) noexcept
         : first_(data.data()), last_(first_ + data.size())
     {
     }
@@ -73,7 +73,7 @@ public:
         return last_ == first_ ? error_code() : error_code(client_errc::extra_bytes);
     }
 
-    span<const std::uint8_t> to_span() const { return span<const std::uint8_t>(first_, last_); }
+    std::span<const std::uint8_t> to_span() const { return std::span<const std::uint8_t>(first_, last_); }
 
     deserialize_errc deserialize() { return deserialize_errc::ok; }
 

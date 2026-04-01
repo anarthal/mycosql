@@ -78,7 +78,7 @@ public:
 
     // Returns the last parsed message. Valid until prepare_buffer()
     // is next called. Requires done() && !error()
-    span<const std::uint8_t> message() const
+    std::span<const std::uint8_t> message() const
     {
         BOOST_ASSERT(done());
         BOOST_ASSERT(!error());
@@ -86,7 +86,7 @@ public:
     }
 
     // Returns buffer space suitable to read bytes to
-    span<std::uint8_t> buffer() { return buffer_.free_area(); }
+    std::span<std::uint8_t> buffer() { return buffer_.free_area(); }
 
     // Removes old messages stored in the buffer, and resizes it, if required, to accommodate
     // the message currently being parsed.
@@ -136,7 +136,7 @@ public:
                 buffer_.move_to_current_message(frame_header_size);
 
                 // Deserialize the header
-                header = deserialize_frame_header(span<const std::uint8_t, frame_header_size>(
+                header = deserialize_frame_header(std::span<const std::uint8_t, frame_header_size>(
                     buffer_.pending_first() - frame_header_size,
                     frame_header_size
                 ));

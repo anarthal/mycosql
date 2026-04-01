@@ -555,7 +555,7 @@ public:
     template <class SpanElementType, class ExecutionState>
     read_some_rows_algo_params make_params_read_some_rows_static(
         ExecutionState& exec_st,
-        span<SpanElementType> output
+        std::span<SpanElementType> output
     ) const
     {
         return {

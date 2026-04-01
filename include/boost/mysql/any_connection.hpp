@@ -853,7 +853,7 @@ public:
     //     template <class SpanElementType, class... StaticRow>
     //     std::size_t read_some_rows(
     //         static_execution_state<StaticRow...>& st,
-    //         span<SpanElementType> output,
+    //         std::span<SpanElementType> output,
     //         error_code& err,
     //         diagnostics& diag
     //     )
@@ -893,7 +893,7 @@ public:
     //      * This function can report schema mismatches.
     //      */
     //     template <class SpanElementType, class... StaticRow>
-    //     std::size_t read_some_rows(static_execution_state<StaticRow...>& st, span<SpanElementType> output)
+    //     std::size_t read_some_rows(static_execution_state<StaticRow...>& st, std::span<SpanElementType> output)
     //     {
     //         error_code err;
     //         diagnostics diag;
@@ -957,7 +957,7 @@ public:
     //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
     //     auto async_read_some_rows(
     //         static_execution_state<StaticRow...>& st,
-    //         span<SpanElementType> output,
+    //         std::span<SpanElementType> output,
     //         CompletionToken&& token = {}
     //     )
     //     {
@@ -1020,7 +1020,7 @@ public:
     //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
     //     auto async_read_some_rows(
     //         static_execution_state<StaticRow...>& st,
-    //         span<SpanElementType> output,
+    //         std::span<SpanElementType> output,
     //         diagnostics& diag,
     //         CompletionToken&& token = {}
     //     )

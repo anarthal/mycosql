@@ -75,13 +75,13 @@ boost::mysql::error_code boost::mysql::detail::results_impl::
 }
 
 boost::mysql::error_code boost::mysql::detail::results_impl::
-    on_row_impl(span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>&)
+    on_row_impl(std::span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>&)
 {
     BOOST_ASSERT(has_active_batch());
 
     // add row storage
     std::size_t num_fields = current_resultset().num_columns;
-    span<field_view> storage = rows_.add_fields(num_fields);
+    std::span<field_view> storage = rows_.add_fields(num_fields);
     ++current_resultset().num_rows;
 
     // deserialize the row

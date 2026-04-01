@@ -15,7 +15,7 @@
 #include <boost/mysql/impl/internal/sansio/auth_plugin_common.hpp>
 
 #include <boost/config.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/system/result.hpp>
 
 #include <array>
@@ -39,8 +39,8 @@ static_assert(mnp_hash_size == SHA_DIGEST_LENGTH, "Buffer size mismatch");
 // SHA1( password ) XOR SHA1( "20-bytes random data from server" <concat> SHA1( SHA1( password ) ) )
 inline void mnp_hash_password_impl(
     string_view password,
-    span<const std::uint8_t, scramble_size> scramble,
-    span<std::uint8_t, mnp_hash_size> output
+    std::span<const std::uint8_t, scramble_size> scramble,
+    std::span<std::uint8_t, mnp_hash_size> output
 )
 {
     // SHA1 (password)
@@ -64,7 +64,7 @@ inline void mnp_hash_password_impl(
 // The static buffer size is chosen so that every plugin uses the same size
 inline static_buffer<max_hash_size> mnp_hash_password(
     string_view password,
-    span<const std::uint8_t, scramble_size> scramble
+    std::span<const std::uint8_t, scramble_size> scramble
 )
 {
     // Empty passwords are not hashed
@@ -73,7 +73,7 @@ inline static_buffer<max_hash_size> mnp_hash_password(
 
     // Run the algorithm
     static_buffer<max_hash_size> res(mnp_hash_size);
-    mnp_hash_password_impl(password, scramble, span<std::uint8_t, mnp_hash_size>(res.data(), mnp_hash_size));
+    mnp_hash_password_impl(password, scramble, std::span<std::uint8_t, mnp_hash_size>(res.data(), mnp_hash_size));
     return res;
 }
 

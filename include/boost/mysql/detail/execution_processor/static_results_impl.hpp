@@ -35,7 +35,7 @@ namespace detail {
 
 using results_reset_fn_t = void (*)(void*);
 using results_parse_fn_t =
-    error_code (*)(span<const std::size_t> pos_map, span<const field_view> from, void* to);
+    error_code (*)(std::span<const std::size_t> pos_map, std::span<const field_view> from, void* to);
 
 struct results_resultset_descriptor
 {
@@ -69,7 +69,7 @@ public:
     };
 
     results_external_data(
-        span<const results_resultset_descriptor> desc,
+        std::span<const results_resultset_descriptor> desc,
         results_reset_fn_t reset,
         ptr_data ptr
     ) noexcept
@@ -102,9 +102,9 @@ public:
     }
     results_reset_fn_t reset_fn() const noexcept { return reset_; }
     void* rows() const noexcept { return ptr_.rows; }
-    span<std::size_t> pos_map(std::size_t idx) const noexcept
+    std::span<std::size_t> pos_map(std::size_t idx) const noexcept
     {
-        return span<std::size_t>(ptr_.pos_map, num_columns(idx));
+        return std::span<std::size_t>(ptr_.pos_map, num_columns(idx));
     }
     static_per_resultset_data& per_result(std::size_t idx) const noexcept
     {
@@ -113,7 +113,7 @@ public:
     }
 
 private:
-    span<const results_resultset_descriptor> desc_;
+    std::span<const results_resultset_descriptor> desc_;
     results_reset_fn_t reset_;
     ptr_data ptr_;
 };
@@ -166,7 +166,7 @@ private:
     error_code on_meta_impl(const coldef_view& coldef, bool is_last, diagnostics& diag) override final;
 
     BOOST_MYSQL_DECL
-    error_code on_row_impl(span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>& fields)
+    error_code on_row_impl(std::span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>& fields)
         override final;
 
     BOOST_MYSQL_DECL
@@ -182,8 +182,8 @@ private:
     std::size_t resultset_index_{0};
 
     // Helpers
-    span<std::size_t> current_pos_map() noexcept { return ext_.pos_map(resultset_index_ - 1); }
-    span<const std::size_t> current_pos_map() const noexcept { return ext_.pos_map(resultset_index_ - 1); }
+    std::span<std::size_t> current_pos_map() noexcept { return ext_.pos_map(resultset_index_ - 1); }
+    std::span<const std::size_t> current_pos_map() const noexcept { return ext_.pos_map(resultset_index_ - 1); }
     name_table_t current_name_table() const noexcept { return ext_.name_table(resultset_index_ - 1); }
     static_per_resultset_data& current_resultset() noexcept { return ext_.per_result(resultset_index_ - 1); }
     metadata_collection_view current_resultset_meta() const noexcept
@@ -229,7 +229,7 @@ struct results_fns
     }
 
     template <std::size_t I>
-    static error_code do_parse(span<const std::size_t> pos_map, span<const field_view> from, void* to)
+    static error_code do_parse(std::span<const std::size_t> pos_map, std::span<const field_view> from, void* to)
     {
         using StaticRowT = mp11::mp_at_c<mp11::mp_list<StaticRow...>, I>;
         auto& v = std::get<I>(*static_cast<rows_t*>(to));
@@ -264,7 +264,7 @@ BOOST_INLINE_CONSTEXPR std::array<results_resultset_descriptor, sizeof...(Static
     );
 
 template <std::size_t I, class... StaticRow>
-using rows_span_t = boost::span<
+using rows_span_t = std::span<
     const typename std::tuple_element<I, std::tuple<underlying_row_t<StaticRow>...>>::type>;
 
 template <BOOST_MYSQL_STATIC_ROW... StaticRow>

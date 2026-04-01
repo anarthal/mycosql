@@ -63,7 +63,7 @@ boost::mysql::error_code boost::mysql::detail::static_results_erased_impl::on_me
 }
 
 boost::mysql::error_code boost::mysql::detail::static_results_erased_impl::on_row_impl(
-    span<const std::uint8_t> msg,
+    std::span<const std::uint8_t> msg,
     const output_ref&,
     std::vector<field_view>& fields
 )
@@ -73,7 +73,7 @@ boost::mysql::error_code boost::mysql::detail::static_results_erased_impl::on_ro
 
     // Allocate temporary storage
     fields.clear();
-    span<field_view> storage = add_fields(fields, meta.size());
+    std::span<field_view> storage = add_fields(fields, meta.size());
 
     // deserialize the row
     auto err = deserialize_row(encoding(), msg, meta, storage);

@@ -18,7 +18,7 @@
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/run_pipeline.hpp>
 
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstddef>
 #include <cstdint>
@@ -52,7 +52,7 @@ class top_level_algo
     connection_state_data* st_;
     diagnostics* diag_;
     InnerAlgo algo_;
-    span<const std::uint8_t> bytes_to_write_;
+    std::span<const std::uint8_t> bytes_to_write_;
 
 public:
     template <class... Args>

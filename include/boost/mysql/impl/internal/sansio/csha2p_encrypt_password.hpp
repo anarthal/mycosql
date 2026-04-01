@@ -18,7 +18,7 @@
 
 #include <boost/assert/source_location.hpp>
 #include <boost/container/small_vector.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/system/error_category.hpp>
 #include <boost/system/system_category.hpp>
 
@@ -68,7 +68,7 @@ inline error_code translate_openssl_error(
 
 inline container::small_vector<std::uint8_t, 512> csha2p_salt_password(
     string_view password,
-    span<const std::uint8_t, scramble_size> scramble
+    std::span<const std::uint8_t, scramble_size> scramble
 )
 {
     // Salt the password, as a NULL-terminated string
@@ -85,8 +85,8 @@ inline container::small_vector<std::uint8_t, 512> csha2p_salt_password(
 
 inline error_code csha2p_encrypt_password(
     string_view password,
-    span<const std::uint8_t, scramble_size> scramble,
-    span<const std::uint8_t> server_key,
+    std::span<const std::uint8_t, scramble_size> scramble,
+    std::span<const std::uint8_t> server_key,
     container::small_vector<std::uint8_t, 512>& output,
     const system::error_category& openssl_category
 )

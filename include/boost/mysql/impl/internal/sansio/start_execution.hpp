@@ -28,7 +28,7 @@
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/read_resultset_head.hpp>
 
-#include <boost/core/span.hpp>
+#include <span>
 
 namespace boost {
 namespace mysql {
@@ -38,7 +38,7 @@ namespace detail {
 struct query_with_params
 {
     constant_string_view query;
-    span<const format_arg> args;
+    std::span<const format_arg> args;
     format_options opts;
 
     void serialize(serialization_context& ctx) const

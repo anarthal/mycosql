@@ -10,7 +10,7 @@
 
 #include <boost/assert.hpp>
 #include <boost/config.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/endian/conversion.hpp>
 
 #include <cstddef>
@@ -28,14 +28,14 @@ struct frame_header
     std::uint8_t sequence_number;
 };
 
-inline void serialize_frame_header(span<std::uint8_t, frame_header_size> to, frame_header header)
+inline void serialize_frame_header(std::span<std::uint8_t, frame_header_size> to, frame_header header)
 {
     BOOST_ASSERT(header.size <= 0xffffff);
     endian::store_little_u24(to.data(), header.size);
     to[3] = header.sequence_number;
 }
 
-inline frame_header deserialize_frame_header(span<const std::uint8_t, frame_header_size> buffer)
+inline frame_header deserialize_frame_header(std::span<const std::uint8_t, frame_header_size> buffer)
 {
     return {endian::load_little_u24(buffer.data()), buffer[3]};
 }

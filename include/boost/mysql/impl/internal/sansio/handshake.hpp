@@ -31,13 +31,13 @@
 #include <boost/mysql/impl/internal/sansio/connection_state_data.hpp>
 #include <boost/mysql/impl/internal/sansio/mysql_native_password.hpp>
 
-#include <boost/core/span.hpp>
 #include <boost/system/result.hpp>
 #include <boost/variant2/variant.hpp>
 
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace boost {
 namespace mysql {
@@ -85,7 +85,7 @@ public:
     // Hashes the password with the selected plugin
     static_buffer<max_hash_size> hash_password(
         string_view password,
-        span<const std::uint8_t, scramble_size> scramble
+        std::span<const std::uint8_t, scramble_size> scramble
     ) const
     {
         switch (type_)
@@ -99,9 +99,9 @@ public:
     // Invokes the plugin action. Use when a more_data packet is received.
     next_action resume(
         connection_state_data& st,
-        span<const std::uint8_t> server_data,
+        std::span<const std::uint8_t> server_data,
         string_view password,
-        span<const std::uint8_t, scramble_size> scramble,
+        std::span<const std::uint8_t, scramble_size> scramble,
         bool secure_channel,
         std::uint8_t& seqnum
     )
@@ -216,7 +216,7 @@ class handshake_algo
     }
 
     // Saves the scramble, checking that it has the right size
-    error_code save_scramble(span<const std::uint8_t> value)
+    error_code save_scramble(std::span<const std::uint8_t> value)
     {
         // All scrambles must have exactly this size. Otherwise, it's a protocol violation error
         if (value.size() != scramble_size)
@@ -229,7 +229,11 @@ class handshake_algo
         return error_code();
     }
 
-    error_code process_hello(connection_state_data& st, diagnostics& diag, span<const std::uint8_t> buffer)
+    error_code process_hello(
+        connection_state_data& st,
+        diagnostics& diag,
+        std::span<const std::uint8_t> buffer
+    )
     {
         // Deserialize server hello
         server_hello hello{};

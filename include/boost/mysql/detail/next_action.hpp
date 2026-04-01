@@ -12,7 +12,7 @@
 #include <boost/mysql/error_code.hpp>
 
 #include <boost/assert.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstdint>
 #include <span>

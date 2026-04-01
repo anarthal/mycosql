@@ -19,7 +19,6 @@
 #include <boost/capy/buffers/make_buffer.hpp>
 #include <boost/capy/io/any_stream.hpp>
 #include <boost/capy/io_task.hpp>
-#include <boost/core/span.hpp>
 
 #include <cstddef>
 #include <memory>

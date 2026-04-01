@@ -23,7 +23,7 @@
 #include <boost/mysql/detail/writable_field_traits.hpp>
 
 #include <boost/assert.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 #include <boost/variant2/variant.hpp>
 
 #include <array>
@@ -348,7 +348,7 @@ public:
      * needs not be kept alive after this function returns.
      */
     BOOST_MYSQL_DECL
-    pipeline_request& add_execute_range(statement stmt, span<const field_view> params);
+    pipeline_request& add_execute_range(statement stmt, std::span<const field_view> params);
 
     /**
      * \brief Adds a prepare statement stage.

@@ -27,7 +27,7 @@
 #include <boost/mysql/impl/internal/sansio/set_character_set.hpp>
 
 #include <boost/assert.hpp>
-#include <boost/core/span.hpp>
+#include <span>
 
 #include <cstddef>
 #include <vector>
@@ -50,8 +50,8 @@ class run_pipeline_algo
         any_read_algo() noexcept : nothing{} {}
     };
 
-    span<const std::uint8_t> request_buffer_;
-    span<const pipeline_request_stage> stages_;
+    std::span<const std::uint8_t> request_buffer_;
+    std::span<const pipeline_request_stage> stages_;
     std::vector<stage_response>* response_;
 
     int resume_point_{0};
