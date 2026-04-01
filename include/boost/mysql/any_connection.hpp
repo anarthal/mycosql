@@ -485,6 +485,39 @@ public:
         co_return {ec, std::move(diag)};
     }
 
+    /**
+     * \brief Prepares a statement server-side.
+     * \details
+     * `stmt` should be encoded using the connection's character set.
+     * \n
+     * The returned statement has `valid() == true`.
+     */
+    capy::io_task<diagnostics, statement> prepare_statement(std::string_view stmt)
+    {
+        detail::prepare_statement_algo_params p{stmt};
+        diagnostics diag;
+        auto ref = impl_->st.setup(diag, p);
+        auto [ec] = co_await impl_->eng.run(ref);
+        co_return {ec, std::move(diag), impl_->st.result<detail::prepare_statement_algo_params>()};
+    }
+
+    /**
+     * \brief Closes a statement, deallocating it from the server.
+     * \details
+     * After this operation succeeds, `stmt` must not be used again for execution.
+     * \n
+     * \par Preconditions
+     *    `stmt.valid() == true`
+     */
+    capy::io_task<diagnostics> close_statement(const statement& stmt)
+    {
+        detail::close_statement_algo_params p{stmt.id()};
+        diagnostics diag;
+        auto ref = impl_->st.setup(diag, p);
+        auto [ec] = co_await impl_->eng.run(ref);
+        co_return {ec, std::move(diag)};
+    }
+
     //     /**
     //      * \brief Starts a SQL execution as a multi-function operation.
     //      * \details
@@ -521,228 +554,6 @@ public:
     //         impl_.start_execution(std::forward<ExecutionRequest>(req), st, err, diag);
     //     }
 
-    //     /// \copydoc start_execution
-    //     template <
-    //         BOOST_MYSQL_EXECUTION_REQUEST ExecutionRequest,
-    //         BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType>
-    //     void start_execution(ExecutionRequest&& req, ExecutionStateType& st)
-    //     {
-    //         error_code err;
-    //         diagnostics diag;
-    //         start_execution(std::forward<ExecutionRequest>(req), st, err, diag);
-    //         detail::throw_on_error_loc(err, diag, BOOST_CURRENT_LOCATION);
-    //     }
-
-    //     /**
-    //      * \copydoc start_execution
-    //      * \par Object lifetimes
-    //      * If `CompletionToken` is a deferred completion token (e.g. `use_awaitable`), the caller is
-    //      * responsible for managing `req`'s validity following these rules:
-    //      * \n
-    //      * \li If `req` is `std::string_view`, the string pointed to by `req`
-    //      *     must be kept alive by the caller until the operation is initiated.
-    //      * \li If `req` is a \ref bound_statement_tuple, and any of the parameters is a reference
-    //      *     type (like `std::string_view`), the caller must keep the values pointed by these references
-    //      alive
-    //      *     until the operation is initiated.
-    //      * \li If `req` is a \ref bound_statement_iterator_range, the caller must keep objects in
-    //      *     the iterator range passed to \ref statement::bind alive until the  operation is initiated.
-    //      *
-    //      * \par Handler signature
-    //      * The handler signature for this operation is `void(boost::mysql::error_code)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      */
-    //     template <
-    //         BOOST_MYSQL_EXECUTION_REQUEST ExecutionRequest,
-    //         BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType,
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_start_execution(
-    //         ExecutionRequest&& req,
-    //         ExecutionStateType& st,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_start_execution_t<ExecutionRequest&&, ExecutionStateType,
-    //     CompletionToken&&>)
-    //     {
-    //         return async_start_execution(
-    //             std::forward<ExecutionRequest>(req),
-    //             st,
-    //             impl_.shared_diag(),
-    //             std::forward<CompletionToken>(token)
-    //         );
-    //     }
-
-    //     /// \copydoc async_start_execution
-    //     template <
-    //         BOOST_MYSQL_EXECUTION_REQUEST ExecutionRequest,
-    //         BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType,
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_start_execution(
-    //         ExecutionRequest&& req,
-    //         ExecutionStateType& st,
-    //         diagnostics& diag,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_start_execution_t<ExecutionRequest&&, ExecutionStateType,
-    //     CompletionToken&&>)
-    //     {
-    //         return impl_.async_start_execution(
-    //             std::forward<ExecutionRequest>(req),
-    //             st,
-    //             diag,
-    //             std::forward<CompletionToken>(token)
-    //         );
-    //     }
-
-    //     /**
-    //      * \brief Prepares a statement server-side.
-    //      * \details
-    //      * `stmt` should be encoded using the connection's character set.
-    //      * \n
-    //      * The returned statement has `valid() == true`.
-    //      */
-    //     statement prepare_statement(std::string_view stmt, error_code& err, diagnostics& diag)
-    //     {
-    //         return impl_.run(detail::prepare_statement_algo_params{stmt}, err, diag);
-    //     }
-
-    //     /// \copydoc prepare_statement
-    //     statement prepare_statement(std::string_view stmt)
-    //     {
-    //         error_code err;
-    //         diagnostics diag;
-    //         statement res = prepare_statement(stmt, err, diag);
-    //         detail::throw_on_error_loc(err, diag, BOOST_CURRENT_LOCATION);
-    //         return res;
-    //     }
-
-    //     /**
-    //      * \copydoc prepare_statement
-    //      * \details
-    //      * \par Object lifetimes
-    //      * If `CompletionToken` is a deferred completion token (e.g. `use_awaitable`), the string
-    //      * pointed to by `stmt` must be kept alive by the caller until the operation is
-    //      * initiated.
-    //      *
-    //      * \par Handler signature
-    //      * The handler signature for this operation is `void(boost::mysql::error_code,
-    //      boost::mysql::statement)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      */
-    //     template <
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, ::boost::mysql::statement))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_prepare_statement(std::string_view stmt, CompletionToken&& token = {})
-    //     BOOST_MYSQL_RETURN_TYPE(
-    //         detail::async_prepare_statement_t<CompletionToken&&>
-    //     )
-    //     {
-    //         return async_prepare_statement(stmt, impl_.shared_diag(),
-    //         std::forward<CompletionToken>(token));
-    //     }
-
-    //     /// \copydoc async_prepare_statement
-    //     template <
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, ::boost::mysql::statement))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_prepare_statement(
-    //         std::string_view stmt,
-    //         diagnostics& diag,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_prepare_statement_t<CompletionToken&&>)
-    //     {
-    //         return impl_.async_run(
-    //             detail::prepare_statement_algo_params{stmt},
-    //             diag,
-    //             std::forward<CompletionToken>(token)
-    //         );
-    //     }
-
-    //     /**
-    //      * \brief Closes a statement, deallocating it from the server.
-    //      * \details
-    //      * After this operation succeeds, `stmt` must not be used again for execution.
-    //      * \n
-    //      * \par Preconditions
-    //      *    `stmt.valid() == true`
-    //      */
-    //     void close_statement(const statement& stmt, error_code& err, diagnostics& diag)
-    //     {
-    //         impl_.run(impl_.make_params_close_statement(stmt), err, diag);
-    //     }
-
-    //     /// \copydoc close_statement
-    //     void close_statement(const statement& stmt)
-    //     {
-    //         error_code err;
-    //         diagnostics diag;
-    //         close_statement(stmt, err, diag);
-    //         detail::throw_on_error_loc(err, diag, BOOST_CURRENT_LOCATION);
-    //     }
-
-    //     /**
-    //      * \copydoc close_statement
-    //      * \details
-    //      * \par Object lifetimes
-    //      * It is not required to keep `stmt` alive, as copies are made by the implementation as required.
-    //      *
-    //      * \par Handler signature
-    //      * The handler signature for this operation is `void(boost::mysql::error_code)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      */
-    //     template <
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_close_statement(const statement& stmt, CompletionToken&& token = {})
-    //     BOOST_MYSQL_RETURN_TYPE(
-    //         detail::async_close_statement_t<CompletionToken&&>
-    //     )
-    //     {
-    //         return async_close_statement(stmt, impl_.shared_diag(), std::forward<CompletionToken>(token));
-    //     }
-
-    //     /// \copydoc async_close_statement
-    //     template <
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_close_statement(
-    //         const statement& stmt,
-    //         diagnostics& diag,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_close_statement_t<CompletionToken&&>)
-    //     {
-    //         return impl_
-    //             .async_run(impl_.make_params_close_statement(stmt), diag,
-    //             std::forward<CompletionToken>(token));
-    //     }
-
     //     /**
     //      * \brief Reads a batch of rows.
     //      * \details
@@ -763,61 +574,6 @@ public:
     //     {
     //         return impl_.run(impl_.make_params_read_some_rows(st), err, diag);
     //     }
-
-    //     /// \copydoc read_some_rows(execution_state&,error_code&,diagnostics&)
-    //     rows_view read_some_rows(execution_state& st)
-    //     {
-    //         error_code err;
-    //         diagnostics diag;
-    //         rows_view res = read_some_rows(st, err, diag);
-    //         detail::throw_on_error_loc(err, diag, BOOST_CURRENT_LOCATION);
-    //         return res;
-    //     }
-
-    //     /**
-    //      * \copydoc read_some_rows(execution_state&,error_code&,diagnostics&)
-    //      * \details
-    //      * \par Handler signature
-    //      * The handler signature for this operation is
-    //      * `void(boost::mysql::error_code, boost::mysql::rows_view)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      */
-    //     template <
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, ::boost::mysql::rows_view))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_read_some_rows(execution_state& st, CompletionToken&& token = {})
-    //     BOOST_MYSQL_RETURN_TYPE(
-    //         detail::async_read_some_rows_dynamic_t<CompletionToken&&>
-    //     )
-    //     {
-    //         return async_read_some_rows(st, impl_.shared_diag(), std::forward<CompletionToken>(token));
-    //     }
-
-    //     /// \copydoc async_read_some_rows(execution_state&,CompletionToken&&)
-    //     template <
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, ::boost::mysql::rows_view))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_read_some_rows(
-    //         execution_state& st,
-    //         diagnostics& diag,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_read_some_rows_dynamic_t<CompletionToken&&>)
-    //     {
-    //         return impl_
-    //             .async_run(impl_.make_params_read_some_rows(st), diag,
-    //             std::forward<CompletionToken>(token));
-    //     }
-
-    // #ifdef BOOST_MYSQL_CXX14
 
     //     /**
     //      * \brief Reads a batch of rows.
@@ -862,179 +618,6 @@ public:
     //     }
 
     //     /**
-    //      * \brief Reads a batch of rows.
-    //      * \details
-    //      * Reads a batch of rows of unspecified size into the storage given by `output`.
-    //      * At most `output.size()` rows will be read. If the operation represented by `st`
-    //      * has still rows to read, and `output.size() > 0`, at least one row will be read.
-    //      * \n
-    //      * Returns the number of read rows.
-    //      * \n
-    //      * If there are no more rows, or `st.should_read_rows() == false`, this function is a no-op and
-    //      returns
-    //      * zero.
-    //      * \n
-    //      * The number of rows that will be read depends on the connection's buffer size. The bigger the
-    //      buffer,
-    //      * the greater the batch size (up to a maximum). You can set the initial buffer size in the
-    //      * constructor. The buffer may be grown bigger by other read operations, if required.
-    //      * \n
-    //      * Rows read by this function are owning objects, and don't hold any reference to
-    //      * the connection's internal buffers (contrary what happens with the dynamic interface's
-    //      counterpart).
-    //      * \n
-    //      * The type `SpanElementType` must be the underlying row type for one of the types in the
-    //      * `StaticRow` parameter pack (i.e., one of the types in `underlying_row_t<StaticRow>...`).
-    //      * The type must match the resultset that is currently being processed by `st`. For instance,
-    //      * given `static_execution_state<T1, T2>`, when reading rows for the second resultset,
-    //      `SpanElementType`
-    //      * must exactly be `underlying_row_t<T2>`. If this is not the case, a runtime error will be issued.
-    //      * \n
-    //      * This function can report schema mismatches.
-    //      */
-    //     template <class SpanElementType, class... StaticRow>
-    //     std::size_t read_some_rows(static_execution_state<StaticRow...>& st, std::span<SpanElementType>
-    //     output)
-    //     {
-    //         error_code err;
-    //         diagnostics diag;
-    //         std::size_t res = read_some_rows(st, output, err, diag);
-    //         detail::throw_on_error_loc(err, diag, BOOST_CURRENT_LOCATION);
-    //         return res;
-    //     }
-
-    //     /**
-    //      * \brief Reads a batch of rows.
-    //      * \details
-    //      * Reads a batch of rows of unspecified size into the storage given by `output`.
-    //      * At most `output.size()` rows will be read. If the operation represented by `st`
-    //      * has still rows to read, and `output.size() > 0`, at least one row will be read.
-    //      * \n
-    //      * Returns the number of read rows.
-    //      * \n
-    //      * If there are no more rows, or `st.should_read_rows() == false`, this function is a no-op and
-    //      returns
-    //      * zero.
-    //      * \n
-    //      * The number of rows that will be read depends on the connection's buffer size. The bigger the
-    //      buffer,
-    //      * the greater the batch size (up to a maximum). You can set the initial buffer size in the
-    //      * constructor. The buffer may be grown bigger by other read operations, if required.
-    //      * \n
-    //      * Rows read by this function are owning objects, and don't hold any reference to
-    //      * the connection's internal buffers (contrary what happens with the dynamic interface's
-    //      counterpart).
-    //      * \n
-    //      * The type `SpanElementType` must be the underlying row type for one of the types in the
-    //      * `StaticRow` parameter pack (i.e., one of the types in `underlying_row_t<StaticRow>...`).
-    //      * The type must match the resultset that is currently being processed by `st`. For instance,
-    //      * given `static_execution_state<T1, T2>`, when reading rows for the second resultset,
-    //      `SpanElementType`
-    //      * must exactly be `underlying_row_t<T2>`. If this is not the case, a runtime error will be issued.
-    //      * \n
-    //      * This function can report schema mismatches.
-    //      *
-    //      * \par Handler signature
-    //      * The handler signature for this operation is
-    //      * `void(boost::mysql::error_code, std::size_t)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      *
-    //      * \par Object lifetimes
-    //      * The storage that `output` references must be kept alive until the operation completes.
-    //      */
-    //     template <
-    //         class SpanElementType,
-    //         class... StaticRow,
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, std::size_t))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_read_some_rows(
-    //         static_execution_state<StaticRow...>& st,
-    //         std::span<SpanElementType> output,
-    //         CompletionToken&& token = {}
-    //     )
-    //     {
-    //         return async_read_some_rows(st, output, impl_.shared_diag(),
-    //         std::forward<CompletionToken>(token));
-    //     }
-
-    //     /**
-    //      * \brief Reads a batch of rows.
-    //      * \details
-    //      * Reads a batch of rows of unspecified size into the storage given by `output`.
-    //      * At most `output.size()` rows will be read. If the operation represented by `st`
-    //      * has still rows to read, and `output.size() > 0`, at least one row will be read.
-    //      * \n
-    //      * Returns the number of read rows.
-    //      * \n
-    //      * If there are no more rows, or `st.should_read_rows() == false`, this function is a no-op and
-    //      returns
-    //      * zero.
-    //      * \n
-    //      * The number of rows that will be read depends on the connection's buffer size. The bigger the
-    //      buffer,
-    //      * the greater the batch size (up to a maximum). You can set the initial buffer size in the
-    //      * constructor. The buffer may be grown bigger by other read operations, if required.
-    //      * \n
-    //      * Rows read by this function are owning objects, and don't hold any reference to
-    //      * the connection's internal buffers (contrary what happens with the dynamic interface's
-    //      counterpart).
-    //      * \n
-    //      * The type `SpanElementType` must be the underlying row type for one of the types in the
-    //      * `StaticRow` parameter pack (i.e., one of the types in `underlying_row_t<StaticRow>...`).
-    //      * The type must match the resultset that is currently being processed by `st`. For instance,
-    //      * given `static_execution_state<T1, T2>`, when reading rows for the second resultset,
-    //      `SpanElementType`
-    //      * must exactly be `underlying_row_t<T2>`. If this is not the case, a runtime error will be issued.
-    //      * \n
-    //      * This function can report schema mismatches.
-    //      *
-    //      * \par Handler signature
-    //      * The handler signature for this operation is
-    //      * `void(boost::mysql::error_code, std::size_t)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      *
-    //      * \par Object lifetimes
-    //      * The storage that `output` references must be kept alive until the operation completes.
-    //      */
-    //     template <
-    //         class SpanElementType,
-    //         class... StaticRow,
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, std::size_t))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_read_some_rows(
-    //         static_execution_state<StaticRow...>& st,
-    //         std::span<SpanElementType> output,
-    //         diagnostics& diag,
-    //         CompletionToken&& token = {}
-    //     )
-    //     {
-    //         return impl_.async_run(
-    //             impl_.make_params_read_some_rows_static(st, output),
-    //             diag,
-    //             std::forward<CompletionToken>(token)
-    //         );
-    //     }
-    // #endif
-
-    //     /**
     //      * \brief Reads metadata for subsequent resultsets in a multi-resultset operation.
     //      * \details
     //      * If `st.should_read_head() == true`, this function will read the next resultset's
@@ -1058,61 +641,6 @@ public:
     //     void read_resultset_head(ExecutionStateType& st, error_code& err, diagnostics& diag)
     //     {
     //         return impl_.run(impl_.make_params_read_resultset_head(st), err, diag);
-    //     }
-
-    //     /// \copydoc read_resultset_head
-    //     template <BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType>
-    //     void read_resultset_head(ExecutionStateType& st)
-    //     {
-    //         error_code err;
-    //         diagnostics diag;
-    //         read_resultset_head(st, err, diag);
-    //         detail::throw_on_error_loc(err, diag, BOOST_CURRENT_LOCATION);
-    //     }
-
-    //     /**
-    //      * \copydoc read_resultset_head
-    //      * \par Handler signature
-    //      * The handler signature for this operation is
-    //      * `void(boost::mysql::error_code)`.
-    //      *
-    //      * \par Executor
-    //      * Intermediate completion handlers, as well as the final handler, are executed using
-    //      * `token`'s associated executor, or `this->get_executor()` if the token doesn't have an associated
-    //      * executor.
-    //      *
-    //      * If the final handler has an associated immediate executor, and the operation
-    //      * completes immediately, the final handler is dispatched to it.
-    //      * Otherwise, the final handler is called as if it was submitted using `asio::post`,
-    //      * and is never be called inline from within this function.
-    //      */
-    //     template <
-    //         BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType,
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_read_resultset_head(
-    //         ExecutionStateType& st,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_read_resultset_head_t<CompletionToken&&>)
-    //     {
-    //         return async_read_resultset_head(st, impl_.shared_diag(),
-    //         std::forward<CompletionToken>(token));
-    //     }
-
-    //     /// \copydoc async_read_resultset_head
-    //     template <
-    //         BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType,
-    //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code))
-    //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_read_resultset_head(
-    //         ExecutionStateType& st,
-    //         diagnostics& diag,
-    //         CompletionToken&& token = {}
-    //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_read_resultset_head_t<CompletionToken&&>)
-    //     {
-    //         return impl_
-    //             .async_run(impl_.make_params_read_resultset_head(st), diag,
-    //             std::forward<CompletionToken>(token));
     //     }
 
     //     /**

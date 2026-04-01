@@ -15,10 +15,8 @@ add_library(boost_mycosql
     src/character_set.cpp
     src/column_type.cpp
     src/connection.cpp
-    # src/connection_impl.cpp
     src/date.cpp
     src/datetime.cpp
-    src/engine_impl_instantiations.cpp
     src/error_categories.cpp
     src/escape_string.cpp
     src/execution_state_impl.cpp
