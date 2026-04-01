@@ -34,6 +34,7 @@ target_link_libraries(
     boost_mycosql
     PUBLIC
     Boost::corosio
+    Boost::corosio_openssl
     Boost::assert
     Boost::charconv
     Boost::compat

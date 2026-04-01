@@ -17,16 +17,20 @@
 #include <boost/mysql/impl/internal/coroutine.hpp>
 #include <boost/mysql/impl/internal/ssl_context_with_default.hpp>
 
+#include <boost/assert.hpp>
 #include <boost/capy/ex/execution_context.hpp>
+#include <boost/capy/io/any_stream.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/corosio/native/native_socket_option.hpp>
+#include <boost/corosio/openssl_stream.hpp>
 #include <boost/corosio/resolver.hpp>
 #include <boost/corosio/resolver_results.hpp>
 #include <boost/corosio/tcp_socket.hpp>
+#include <boost/corosio/tls_context.hpp>
+#include <boost/corosio/tls_stream.hpp>
 
+#include <optional>
 #include <string>
-#include <string_view>
-#include <system_error>
 
 namespace boost {
 namespace mysql {
@@ -53,25 +57,33 @@ class variant_stream final : public mysql_stream
 {
     corosio::resolver resolv_;
     corosio::tcp_socket sock_;
+    std::optional<corosio::openssl_stream> ssl_stream_;
+    bool tls_enabled_{false};
     // TODO: UNIX
-    // TODO: SSL
 
 public:
     variant_stream(capy::execution_context& ctx) : mysql_stream(false), resolv_(ctx), sock_(ctx) {}
 
     capy::io_task<std::size_t> read_some(capy::mutable_buffer buff) override
     {
-        co_return co_await sock_.read_some(buff);
+        if (ssl_stream_.has_value())
+            co_return co_await ssl_stream_->read_some(buff);
+        else
+            co_return co_await sock_.read_some(buff);
     }
 
     capy::io_task<std::size_t> write_some(capy::const_buffer buff) override
     {
-        co_return co_await sock_.write_some(buff);
+        if (ssl_stream_.has_value())
+            co_return co_await ssl_stream_->write_some(buff);
+        else
+            co_return co_await sock_.write_some(buff);
     }
 
     capy::io_task<> connect(const any_address& addr) override
     {
         // Clean up any previous state
+        tls_enabled_ = false;
         sock_.close();
 
         // Set up the endpoints vector
@@ -107,9 +119,36 @@ public:
         co_return {};
     }
 
-    capy::io_task<> tls_handshake() override { co_return {std::make_error_code(std::errc::not_supported)}; }
+    capy::io_task<> tls_handshake() override
+    {
+        BOOST_ASSERT(!tls_enabled_);
 
-    capy::io_task<> tls_shutdown() override { co_return {std::make_error_code(std::errc::not_supported)}; }
+        // TODO: accept the TLS context
+        // Create the stream if required
+        if (ssl_stream_)
+            ssl_stream_->reset();
+        else
+            ssl_stream_.emplace(capy::any_stream(&sock_), corosio::tls_context());
+
+        // Actually perform the handshake
+        auto [ec] = co_await ssl_stream_->handshake(corosio::tls_stream::client);
+        if (ec)
+            co_return {ec};
+
+        // Record that we should be using TLS from now on
+        tls_enabled_ = true;
+
+        co_return {};
+    }
+
+    capy::io_task<> tls_shutdown() override
+    {
+        BOOST_ASSERT(tls_enabled_);
+        BOOST_ASSERT(ssl_stream_.has_value());
+        auto [ec] = co_await ssl_stream_->shutdown();
+        tls_enabled_ = false;
+        co_return {ec};
+    }
 
     capy::io_task<> close() override
     {
