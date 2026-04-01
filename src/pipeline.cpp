@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_PIPELINE_IPP
-#define BOOST_MYSQL_IMPL_PIPELINE_IPP
-
-#pragma once
-
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/pipeline.hpp>
@@ -21,9 +16,9 @@
 #include <boost/mysql/impl/internal/protocol/serialization.hpp>
 #include <boost/mysql/impl/internal/sansio/set_character_set.hpp>
 
-#include <span>
 #include <boost/throw_exception.hpp>
 
+#include <span>
 #include <stdexcept>
 
 boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(std::string_view query)
@@ -57,7 +52,9 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute_rang
     return *this;
 }
 
-boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_statement(std::string_view stmt_sql)
+boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_statement(
+    std::string_view stmt_sql
+)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
@@ -126,5 +123,3 @@ boost::mysql::statement boost::mysql::stage_response::as_statement() const
     }
     return variant2::unsafe_get<1>(impl_.value);
 }
-
-#endif

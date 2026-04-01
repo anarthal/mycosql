@@ -5,9 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_FORMAT_SQL_IPP
-#define BOOST_MYSQL_IMPL_FORMAT_SQL_IPP
-
 #include <boost/mysql/blob_view.hpp>
 #include <boost/mysql/character_set.hpp>
 #include <boost/mysql/client_errc.hpp>
@@ -593,5 +590,3 @@ std::pair<bool, std::string_view> boost::mysql::detail::parse_range_specifiers(
         {spec_begin, spec_end}
     };
 }
-
-#endif

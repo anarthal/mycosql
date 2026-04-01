@@ -32,8 +32,5 @@ escape_string(std::string_view input, const format_options& opts, char quote_cha
 }  // namespace mysql
 }  // namespace boost
 
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/escape_string.ipp>
-#endif
 
 #endif

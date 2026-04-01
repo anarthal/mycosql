@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_IS_FATAL_ERROR_IPP
-#define BOOST_MYSQL_IMPL_IS_FATAL_ERROR_IPP
-
-#pragma once
-
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/common_server_errc.hpp>
 #include <boost/mysql/error_categories.hpp>
@@ -96,5 +91,3 @@ bool boost::mysql::is_fatal_error(error_code ec) noexcept
         return true;
     }
 }
-
-#endif

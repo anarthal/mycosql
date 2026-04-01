@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_RESULTS_IMPL_IPP
-#define BOOST_MYSQL_IMPL_RESULTS_IMPL_IPP
-
-#pragma once
-
 #include <boost/mysql/detail/execution_processor/results_impl.hpp>
 
 #include <boost/mysql/impl/internal/protocol/deserialization.hpp>
@@ -59,23 +54,31 @@ void boost::mysql::detail::results_impl::on_num_meta_impl(std::size_t num_column
     resultset_data.num_columns = num_columns;
 }
 
-boost::mysql::error_code boost::mysql::detail::results_impl::
-    on_head_ok_packet_impl(const ok_view& pack, diagnostics&)
+boost::mysql::error_code boost::mysql::detail::results_impl::on_head_ok_packet_impl(
+    const ok_view& pack,
+    diagnostics&
+)
 {
     add_resultset();
     on_ok_packet_impl(pack);
     return error_code();
 }
 
-boost::mysql::error_code boost::mysql::detail::results_impl::
-    on_meta_impl(const coldef_view& coldef, bool, diagnostics&)
+boost::mysql::error_code boost::mysql::detail::results_impl::on_meta_impl(
+    const coldef_view& coldef,
+    bool,
+    diagnostics&
+)
 {
     meta_.push_back(create_meta(coldef));
     return error_code();
 }
 
-boost::mysql::error_code boost::mysql::detail::results_impl::
-    on_row_impl(std::span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>&)
+boost::mysql::error_code boost::mysql::detail::results_impl::on_row_impl(
+    std::span<const std::uint8_t> msg,
+    const output_ref&,
+    std::vector<field_view>&
+)
 {
     BOOST_ASSERT(has_active_batch());
 
@@ -144,5 +147,3 @@ void boost::mysql::detail::results_impl::on_ok_packet_impl(const ok_view& pack)
         rows_.offsets_to_string_views();
     }
 }
-
-#endif

@@ -29,8 +29,5 @@ const char* mariadb_error_to_string(int v);
 }  // namespace mysql
 }  // namespace boost
 
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/internal/error/server_error_to_string.ipp>
-#endif
 
 #endif

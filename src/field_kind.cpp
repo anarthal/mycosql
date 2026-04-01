@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_FIELD_KIND_IPP
-#define BOOST_MYSQL_IMPL_FIELD_KIND_IPP
-
-#pragma once
-
 #include <boost/mysql/field_kind.hpp>
 
 #include <ostream>
@@ -30,5 +25,3 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, boost::mysql::field_kin
     default: return os << "<invalid>";
     }
 }
-
-#endif

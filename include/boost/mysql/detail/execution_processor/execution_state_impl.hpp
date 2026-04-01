@@ -119,8 +119,5 @@ public:
 }  // namespace mysql
 }  // namespace boost
 
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/execution_state_impl.ipp>
-#endif
 
 #endif

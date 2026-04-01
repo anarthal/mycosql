@@ -12,7 +12,29 @@ project(mycosql LANGUAGES CXX)
 
 # Library
 add_library(boost_mycosql
+    src/character_set.cpp
+    src/column_type.cpp
     src/connection.cpp
+    # src/connection_impl.cpp
+    src/date.cpp
+    src/datetime.cpp
+    src/engine_impl_instantiations.cpp
+    src/error_categories.cpp
+    src/escape_string.cpp
+    src/execution_state_impl.cpp
+    src/field.cpp
+    src/field_kind.cpp
+    src/field_view.cpp
+    src/format_sql.cpp
+    src/is_fatal_error.cpp
+    src/meta_check_context.cpp
+    src/pipeline.cpp
+    src/results_impl.cpp
+    src/resultset.cpp
+    src/row_impl.cpp
+    src/server_error_to_string.cpp
+    src/static_execution_state_impl.cpp
+    src/static_results_impl.cpp
 )
 add_library(Boost::mycosql ALIAS boost_mycosql)
 

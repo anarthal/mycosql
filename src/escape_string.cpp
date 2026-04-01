@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_ESCAPE_STRING_IPP
-#define BOOST_MYSQL_IMPL_ESCAPE_STRING_IPP
-
-#pragma once
-
 #include <boost/mysql/character_set.hpp>
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_code.hpp>
@@ -129,5 +124,3 @@ boost::mysql::error_code boost::mysql::detail::escape_string(
                ? detail::escape_impl(input, opts.charset, quote_escaper(escape_char), output)
                : detail::escape_impl(input, opts.charset, backslash_escaper(), output);
 }
-
-#endif

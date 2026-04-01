@@ -5,18 +5,12 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_STATIC_RESULTS_IMPL_IPP
-#define BOOST_MYSQL_IMPL_STATIC_RESULTS_IMPL_IPP
-
-#pragma once
-
 #include <boost/mysql/detail/config.hpp>
 #include <boost/mysql/detail/execution_processor/static_results_impl.hpp>
 #include <boost/mysql/detail/row_impl.hpp>
 
 #include <boost/mysql/impl/internal/protocol/deserialization.hpp>
 
-#ifdef BOOST_MYSQL_CXX14
 void boost::mysql::detail::static_results_erased_impl::reset_impl() noexcept
 {
     ext_.reset_fn()(ext_.rows());
@@ -119,6 +113,3 @@ boost::mysql::error_code boost::mysql::detail::static_results_erased_impl::on_ok
     bool is_last = !pack.more_results();
     return should_be_last == is_last ? error_code() : client_errc::num_resultsets_mismatch;
 }
-#endif
-
-#endif

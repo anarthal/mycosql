@@ -663,8 +663,5 @@ using async_run_pipeline_t = async_run_t<run_pipeline_algo_params, CompletionTok
 }  // namespace mysql
 }  // namespace boost
 
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/connection_impl.ipp>
-#endif
 
 #endif

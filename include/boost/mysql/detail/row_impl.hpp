@@ -88,8 +88,5 @@ private:
 }  // namespace mysql
 }  // namespace boost
 
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/row_impl.ipp>
-#endif
 
 #endif

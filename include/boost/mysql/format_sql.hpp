@@ -561,8 +561,5 @@ std::string format_sql(
 }  // namespace boost
 
 #include <boost/mysql/impl/format_sql.hpp>
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/format_sql.ipp>
-#endif
 
 #endif

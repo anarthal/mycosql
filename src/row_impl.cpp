@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_ROW_IMPL_IPP
-#define BOOST_MYSQL_IMPL_ROW_IMPL_IPP
-
-#pragma once
-
 #include <boost/mysql/detail/row_impl.hpp>
 
 namespace boost {
@@ -105,10 +100,12 @@ inline field_view offset_to_string_view(field_view fv, const std::uint8_t* buffe
     auto& impl = detail::access::get_impl(fv);
     if (impl.is_string_offset())
     {
-        return field_view(std::string_view(
-            reinterpret_cast<const char*>(buffer_first) + impl.repr.sv_offset_.offset,
-            impl.repr.sv_offset_.size
-        ));
+        return field_view(
+            std::string_view(
+                reinterpret_cast<const char*>(buffer_first) + impl.repr.sv_offset_.offset,
+                impl.repr.sv_offset_.size
+            )
+        );
     }
     else if (impl.is_blob_offset())
     {
@@ -194,5 +191,3 @@ void boost::mysql::detail::row_impl::offsets_to_string_views()
     for (auto& f : fields_)
         f = offset_to_string_view(f, string_buffer_.data());
 }
-
-#endif

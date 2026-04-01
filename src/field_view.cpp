@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_FIELD_VIEW_IPP
-#define BOOST_MYSQL_IMPL_FIELD_VIEW_IPP
-
-#pragma once
-
 #include <boost/mysql/field_view.hpp>
 
 #include <boost/mysql/impl/internal/byte_to_hex.hpp>
@@ -84,5 +79,3 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const field_view& value
     default: BOOST_ASSERT(false); return os;  // LCOV_EXCL_LINE
     }
 }
-
-#endif

@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_EXECUTION_STATE_IMPL_IPP
-#define BOOST_MYSQL_IMPL_EXECUTION_STATE_IMPL_IPP
-
-#pragma once
-
 #include <boost/mysql/detail/execution_processor/execution_state_impl.hpp>
 #include <boost/mysql/detail/row_impl.hpp>
 
@@ -32,8 +27,10 @@ void boost::mysql::detail::execution_state_impl::reset_impl() noexcept
     info_.clear();
 }
 
-boost::mysql::error_code boost::mysql::detail::execution_state_impl::
-    on_head_ok_packet_impl(const ok_view& pack, diagnostics&)
+boost::mysql::error_code boost::mysql::detail::execution_state_impl::on_head_ok_packet_impl(
+    const ok_view& pack,
+    diagnostics&
+)
 {
     on_new_resultset();
     on_ok_packet_impl(pack);
@@ -46,8 +43,11 @@ void boost::mysql::detail::execution_state_impl::on_num_meta_impl(std::size_t nu
     meta_.reserve(num_columns);
 }
 
-boost::mysql::error_code boost::mysql::detail::execution_state_impl::
-    on_meta_impl(const coldef_view& coldef, bool, diagnostics&)
+boost::mysql::error_code boost::mysql::detail::execution_state_impl::on_meta_impl(
+    const coldef_view& coldef,
+    bool,
+    diagnostics&
+)
 {
     meta_.push_back(create_meta(coldef));
     return error_code();
@@ -67,11 +67,10 @@ boost::mysql::error_code boost::mysql::detail::execution_state_impl::on_row_impl
     return deserialize_row(encoding(), msg, meta_, storage);
 }
 
-boost::mysql::error_code boost::mysql::detail::execution_state_impl::on_row_ok_packet_impl(const ok_view& pack
+boost::mysql::error_code boost::mysql::detail::execution_state_impl::on_row_ok_packet_impl(
+    const ok_view& pack
 )
 {
     on_ok_packet_impl(pack);
     return error_code();
 }
-
-#endif

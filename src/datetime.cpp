@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_DATETIME_IPP
-#define BOOST_MYSQL_IMPL_DATETIME_IPP
-
-#pragma once
-
 #include <boost/mysql/datetime.hpp>
 
 #include <boost/mysql/impl/internal/dt_to_string.hpp>
@@ -34,5 +29,3 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const datetime& value)
     os << std::string_view(buffer, sz);
     return os;
 }
-
-#endif

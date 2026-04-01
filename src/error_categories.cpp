@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_ERROR_CATEGORIES_IPP
-#define BOOST_MYSQL_IMPL_ERROR_CATEGORIES_IPP
-
-#pragma once
-
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/common_server_errc.hpp>
 #include <boost/mysql/error_categories.hpp>
@@ -185,5 +180,3 @@ const boost::system::error_category& boost::mysql::get_mariadb_server_category()
 {
     return detail::all_categories::get().mariadb_server;
 }
-
-#endif

@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_META_CHECK_CONTEXT_IPP
-#define BOOST_MYSQL_IMPL_META_CHECK_CONTEXT_IPP
-
-#pragma once
-
 #include <boost/mysql/detail/typing/meta_check_context.hpp>
 
 void boost::mysql::detail::meta_check_context::add_field_absent_error()
@@ -54,5 +49,3 @@ boost::mysql::error_code boost::mysql::detail::meta_check_context::check_errors(
     }
     return error_code();
 }
-
-#endif

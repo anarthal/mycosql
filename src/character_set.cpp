@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_CHARACTER_SET_IPP
-#define BOOST_MYSQL_IMPL_CHARACTER_SET_IPP
-
-#pragma once
-
 #include <boost/mysql/character_set.hpp>
 
 #include <boost/assert.hpp>
@@ -96,5 +91,3 @@ std::size_t boost::mysql::detail::next_char_utf8mb4(std::span<const unsigned cha
         return 0;
     }
 }
-
-#endif

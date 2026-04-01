@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_COLUMN_TYPE_IPP
-#define BOOST_MYSQL_IMPL_COLUMN_TYPE_IPP
-
-#pragma once
-
 #include <boost/mysql/column_type.hpp>
 
 #include <ostream>
@@ -45,5 +40,3 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, column_type t)
     default: return os << "<unknown column type>";
     }
 }
-
-#endif

@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_RESULTSET_IPP
-#define BOOST_MYSQL_IMPL_RESULTSET_IPP
-
-#pragma once
-
 #include <boost/mysql/resultset.hpp>
 
 void boost::mysql::resultset::assign(resultset_view v)
@@ -36,5 +31,3 @@ void boost::mysql::resultset::assign(resultset_view v)
         is_out_params_ = false;
     }
 }
-
-#endif

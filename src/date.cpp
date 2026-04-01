@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_DATE_IPP
-#define BOOST_MYSQL_IMPL_DATE_IPP
-
-#pragma once
-
 #include <boost/mysql/date.hpp>
 
 #include <boost/mysql/impl/internal/dt_to_string.hpp>
@@ -24,5 +19,3 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const date& value)
     std::size_t sz = detail::date_to_string(value.year(), value.month(), value.day(), buffer);
     return os << std::string_view(buffer, sz);
 }
-
-#endif

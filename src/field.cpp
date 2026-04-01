@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_IMPL_FIELD_IPP
-#define BOOST_MYSQL_IMPL_FIELD_IPP
-
-#pragma once
-
 #include <boost/mysql/field.hpp>
 
 #include <ostream>
@@ -45,5 +40,3 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const field& value)
 {
     return os << field_view(value);
 }
-
-#endif
