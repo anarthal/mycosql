@@ -278,7 +278,7 @@ public:
      * Constant.
      */
     template <std::size_t I = 0>
-    string_view info() const noexcept
+    std::string_view info() const noexcept
     {
         static_assert(I < sizeof...(StaticRow), "I index out of range");
         BOOST_ASSERT(has_value());

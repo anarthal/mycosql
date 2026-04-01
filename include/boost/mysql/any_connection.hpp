@@ -539,10 +539,10 @@ public:
     //      * If `CompletionToken` is a deferred completion token (e.g. `use_awaitable`), the caller is
     //      * responsible for managing `req`'s validity following these rules:
     //      * \n
-    //      * \li If `req` is `string_view`, the string pointed to by `req`
+    //      * \li If `req` is `std::string_view`, the string pointed to by `req`
     //      *     must be kept alive by the caller until the operation is initiated.
     //      * \li If `req` is a \ref bound_statement_tuple, and any of the parameters is a reference
-    //      *     type (like `string_view`), the caller must keep the values pointed by these references alive
+    //      *     type (like `std::string_view`), the caller must keep the values pointed by these references alive
     //      *     until the operation is initiated.
     //      * \li If `req` is a \ref bound_statement_iterator_range, the caller must keep objects in
     //      *     the iterator range passed to \ref statement::bind alive until the  operation is initiated.
@@ -609,13 +609,13 @@ public:
     //      * \n
     //      * The returned statement has `valid() == true`.
     //      */
-    //     statement prepare_statement(string_view stmt, error_code& err, diagnostics& diag)
+    //     statement prepare_statement(std::string_view stmt, error_code& err, diagnostics& diag)
     //     {
     //         return impl_.run(detail::prepare_statement_algo_params{stmt}, err, diag);
     //     }
 
     //     /// \copydoc prepare_statement
-    //     statement prepare_statement(string_view stmt)
+    //     statement prepare_statement(std::string_view stmt)
     //     {
     //         error_code err;
     //         diagnostics diag;
@@ -649,7 +649,7 @@ public:
     //     template <
     //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, ::boost::mysql::statement))
     //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
-    //     auto async_prepare_statement(string_view stmt, CompletionToken&& token = {})
+    //     auto async_prepare_statement(std::string_view stmt, CompletionToken&& token = {})
     //     BOOST_MYSQL_RETURN_TYPE(
     //         detail::async_prepare_statement_t<CompletionToken&&>
     //     )
@@ -663,7 +663,7 @@ public:
     //         BOOST_ASIO_COMPLETION_TOKEN_FOR(void(::boost::mysql::error_code, ::boost::mysql::statement))
     //             CompletionToken = with_diagnostics_t<asio::deferred_t>>
     //     auto async_prepare_statement(
-    //         string_view stmt,
+    //         std::string_view stmt,
     //         diagnostics& diag,
     //         CompletionToken&& token = {}
     //     ) BOOST_MYSQL_RETURN_TYPE(detail::async_prepare_statement_t<CompletionToken&&>)

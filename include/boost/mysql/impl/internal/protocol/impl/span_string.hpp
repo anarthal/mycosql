@@ -18,11 +18,11 @@ namespace boost {
 namespace mysql {
 namespace detail {
 
-inline string_view to_string(std::span<const std::uint8_t> v)
+inline std::string_view to_string(std::span<const std::uint8_t> v)
 {
-    return string_view(reinterpret_cast<const char*>(v.data()), v.size());
+    return std::string_view(reinterpret_cast<const char*>(v.data()), v.size());
 }
-inline std::span<const std::uint8_t> to_span(string_view v)
+inline std::span<const std::uint8_t> to_span(std::string_view v)
 {
     return std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(v.data()), v.size());
 }

@@ -32,7 +32,7 @@ inline unsigned char* copy_string(unsigned char* buffer_it, field_view& f)
     if (!str.empty())
     {
         std::memcpy(buffer_it, str.data(), str.size());
-        f = field_view(string_view(reinterpret_cast<const char*>(buffer_it), str.size()));
+        f = field_view(std::string_view(reinterpret_cast<const char*>(buffer_it), str.size()));
         buffer_it += str.size();
     }
     return buffer_it;
@@ -105,7 +105,7 @@ inline field_view offset_to_string_view(field_view fv, const std::uint8_t* buffe
     auto& impl = detail::access::get_impl(fv);
     if (impl.is_string_offset())
     {
-        return field_view(string_view(
+        return field_view(std::string_view(
             reinterpret_cast<const char*>(buffer_first) + impl.repr.sv_offset_.offset,
             impl.repr.sv_offset_.size
         ));

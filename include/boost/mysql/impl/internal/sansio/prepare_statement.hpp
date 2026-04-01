@@ -79,7 +79,7 @@ class prepare_statement_algo
 {
     int resume_point_{0};
     read_prepare_statement_response_algo read_response_st_;
-    string_view stmt_sql_;
+    std::string_view stmt_sql_;
 
 public:
     prepare_statement_algo(prepare_statement_algo_params params) noexcept

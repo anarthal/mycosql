@@ -103,10 +103,10 @@ using row_members = describe::
     describe_members<DescribeStruct, describe::mod_public | describe::mod_inherited>;
 
 template <template <class...> class ListType, class... MemberDescriptor>
-constexpr array_wrapper<string_view, sizeof...(MemberDescriptor)> get_describe_names(ListType<
+constexpr array_wrapper<std::string_view, sizeof...(MemberDescriptor)> get_describe_names(ListType<
                                                                                      MemberDescriptor...>)
 {
-    return {{string_view(MemberDescriptor::name, get_length(MemberDescriptor::name))...}};
+    return {{std::string_view(MemberDescriptor::name, get_length(MemberDescriptor::name))...}};
 }
 
 template <class DescribeStruct>

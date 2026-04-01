@@ -26,7 +26,7 @@ namespace detail {
 // These functions map C++ type positions to positions to positions in the DB query
 
 BOOST_INLINE_CONSTEXPR std::size_t pos_absent = static_cast<std::size_t>(-1);
-using name_table_t = std::span<const string_view>;
+using name_table_t = std::span<const std::string_view>;
 
 inline bool has_field_names(name_table_t name_table) noexcept { return !name_table.empty(); }
 
@@ -40,7 +40,7 @@ inline void pos_map_add_field(
     std::span<std::size_t> self,
     name_table_t name_table,
     std::size_t db_index,
-    string_view field_name
+    std::string_view field_name
 ) noexcept
 {
     if (has_field_names(name_table))

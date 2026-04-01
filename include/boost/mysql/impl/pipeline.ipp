@@ -26,7 +26,7 @@
 
 #include <stdexcept>
 
-boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(string_view query)
+boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute(std::string_view query)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({
@@ -57,7 +57,7 @@ boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_execute_rang
     return *this;
 }
 
-boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_statement(string_view stmt_sql)
+boost::mysql::pipeline_request& boost::mysql::pipeline_request::add_prepare_statement(std::string_view stmt_sql)
 {
     impl_.stages_.reserve(impl_.stages_.size() + 1);  // strong guarantee
     impl_.stages_.push_back({

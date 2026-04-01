@@ -290,7 +290,7 @@ public:
      * query is copied into the request and need not be kept alive after this function returns.
      */
     BOOST_MYSQL_DECL
-    pipeline_request& add_execute(string_view query);
+    pipeline_request& add_execute(std::string_view query);
 
     /**
      * \brief Adds a stage that executes a prepared statement.
@@ -363,7 +363,7 @@ public:
      * stmt_sql is copied into the request and need not be kept alive after this function returns.
      */
     BOOST_MYSQL_DECL
-    pipeline_request& add_prepare_statement(string_view stmt_sql);
+    pipeline_request& add_prepare_statement(std::string_view stmt_sql);
 
     /**
      * \brief Adds a close statement stage.

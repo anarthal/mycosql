@@ -63,7 +63,7 @@ public:
     any_authentication_plugin() = default;
 
     // Emplaces a plugin of the type given by plugin_name. Errors on unknown plugin
-    error_code emplace_by_name(string_view plugin_name)
+    error_code emplace_by_name(std::string_view plugin_name)
     {
         if (plugin_name == mnp_plugin_name)
         {
@@ -84,7 +84,7 @@ public:
 
     // Hashes the password with the selected plugin
     static_buffer<max_hash_size> hash_password(
-        string_view password,
+        std::string_view password,
         std::span<const std::uint8_t, scramble_size> scramble
     ) const
     {
@@ -100,7 +100,7 @@ public:
     next_action resume(
         connection_state_data& st,
         std::span<const std::uint8_t> server_data,
-        string_view password,
+        std::string_view password,
         std::span<const std::uint8_t, scramble_size> scramble,
         bool secure_channel,
         std::uint8_t& seqnum
@@ -119,7 +119,7 @@ public:
         }
     }
 
-    string_view name() const
+    std::string_view name() const
     {
         switch (type_)
         {

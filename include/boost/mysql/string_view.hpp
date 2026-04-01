@@ -8,13 +8,13 @@
 #ifndef BOOST_MYSQL_STRING_VIEW_HPP
 #define BOOST_MYSQL_STRING_VIEW_HPP
 
-#include <boost/core/detail/string_view.hpp>
+#include <string_view>
 
 namespace boost {
 namespace mysql {
 
 /// Type used to represent read-only string references, similar to `std::string_view`.
-using string_view = boost::core::string_view;
+using string_view = std::string_view;
 
 }  // namespace mysql
 }  // namespace boost

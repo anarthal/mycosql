@@ -36,10 +36,10 @@
 
 #include <boost/config.hpp>
 #include <boost/core/ignore_unused.hpp>
-#include <span>
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace boost {
 namespace mysql {
@@ -52,7 +52,7 @@ inline error_code deserialize_ok_packet(std::span<const std::uint8_t> msg, ok_vi
 struct err_view
 {
     std::uint16_t error_code;
-    string_view error_message;
+    std::string_view error_message;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_error_packet(
     std::span<const std::uint8_t> message,
@@ -154,7 +154,11 @@ struct row_message
     row_message(const ok_view& ok_pack) noexcept : type(type_t::ok_packet), data(ok_pack) {}
     row_message(error_code v) noexcept : type(type_t::error), data(v) {}
 };
-inline row_message deserialize_row_message(std::span<const std::uint8_t> msg, db_flavor flavor, diagnostics& diag);
+inline row_message deserialize_row_message(
+    std::span<const std::uint8_t> msg,
+    db_flavor flavor,
+    diagnostics& diag
+);
 
 inline error_code deserialize_row(
     resultset_encoding encoding,
@@ -171,7 +175,7 @@ struct server_hello
     std::uint32_t connection_id{};
     auth_buffer_type auth_plugin_data;
     capabilities server_capabilities{};
-    string_view auth_plugin_name;
+    std::string_view auth_plugin_name;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_server_hello_impl(
     std::span<const std::uint8_t> msg,
@@ -186,7 +190,7 @@ BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_server_hello(
 // Auth switch
 struct auth_switch
 {
-    string_view plugin_name;
+    std::string_view plugin_name;
     std::span<const std::uint8_t> auth_data;
 };
 BOOST_ATTRIBUTE_NODISCARD inline error_code deserialize_auth_switch(
@@ -348,7 +352,7 @@ boost::mysql::error_code boost::mysql::detail::process_error_packet(
         return err;
 
     // Error message
-    access::get_impl(diag).assign_server(error_packet.error_message);
+    access::get_impl(diag).assign_server(std::string(error_packet.error_message));
 
     // Error code
     if (common_error_to_string(error_packet.error_code))
@@ -752,9 +756,9 @@ inline capabilities compose_capabilities(string_fixed<2> low, string_fixed<2> hi
     return static_cast<capabilities>(boost::endian::little_to_native(res));
 }
 
-inline db_flavor parse_db_version(string_view version_string)
+inline db_flavor parse_db_version(std::string_view version_string)
 {
-    return version_string.find("MariaDB") != string_view::npos ? db_flavor::mariadb : db_flavor::mysql;
+    return version_string.find("MariaDB") != std::string_view::npos ? db_flavor::mariadb : db_flavor::mysql;
 }
 
 }  // namespace detail
@@ -811,10 +815,11 @@ boost::mysql::error_code boost::mysql::detail::deserialize_server_hello_impl(
         return to_error_code(err);
 
     // Auth plugin data, second part
-    auto auth2_length = static_cast<std::uint8_t>((std::max)(
-        static_cast<std::size_t>(13u),
-        static_cast<std::size_t>(pack.auth_plugin_data_len.value - pack.auth_plugin_data_part_1.value.size())
-    ));
+    auto auth2_length = static_cast<std::uint8_t>((std::max)(static_cast<std::size_t>(13u),
+                                                             static_cast<std::size_t>(
+                                                                 pack.auth_plugin_data_len.value -
+                                                                 pack.auth_plugin_data_part_1.value.size()
+                                                             )));
     const std::uint8_t* auth2_data = ctx.first();
     if (!ctx.enough_size(auth2_length))
         return client_errc::incomplete_message;
@@ -833,10 +838,12 @@ boost::mysql::error_code boost::mysql::detail::deserialize_server_hello_impl(
 
     // Compose auth_plugin_data
     output.auth_plugin_data.clear();
-    output.auth_plugin_data.append(std::span<const std::uint8_t>(
-        reinterpret_cast<const std::uint8_t*>(pack.auth_plugin_data_part_1.value.data()),
-        pack.auth_plugin_data_part_1.value.size()
-    ));
+    output.auth_plugin_data.append(
+        std::span<const std::uint8_t>(
+            reinterpret_cast<const std::uint8_t*>(pack.auth_plugin_data_part_1.value.data()),
+            pack.auth_plugin_data_part_1.value.size()
+        )
+    );
 
     // discard an extra trailing NULL byte
     output.auth_plugin_data.append(std::span<const std::uint8_t>(auth2_data, auth2_length - 1));
@@ -901,7 +908,7 @@ boost::mysql::error_code boost::mysql::detail::deserialize_auth_switch(
         return to_error_code(err);
 
     // Discard an additional NULL at the end of auth data
-    string_view auth_data = pack.auth_plugin_data.value;
+    std::string_view auth_data = pack.auth_plugin_data.value;
     if (!auth_data.empty() && auth_data.back() == 0)
     {
         auth_data = auth_data.substr(0, auth_data.size() - 1);

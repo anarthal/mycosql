@@ -34,14 +34,14 @@ public:
     escape_sequence(char ch1, char ch2) noexcept : data_{ch1, ch2} {}
 
     bool is_escape() const noexcept { return data_[0] != '\0'; }
-    string_view data() const noexcept { return string_view(data_, 2); }
+    std::string_view data() const noexcept { return std::string_view(data_, 2); }
 };
 
 // Escaper is a function object that takes a char and returns a
 // escape_sequence determining whether we should escape the char or not
 template <class Escaper>
 BOOST_ATTRIBUTE_NODISCARD error_code
-escape_impl(string_view input, character_set charset, Escaper escaper, output_string_ref output)
+escape_impl(std::string_view input, character_set charset, Escaper escaper, output_string_ref output)
 {
     const char* it = input.data();
     const char* end = it + input.size();
@@ -118,7 +118,7 @@ struct quote_escaper
 }  // namespace boost
 
 boost::mysql::error_code boost::mysql::detail::escape_string(
-    string_view input,
+    std::string_view input,
     const format_options& opts,
     char escape_char,
     output_string_ref output

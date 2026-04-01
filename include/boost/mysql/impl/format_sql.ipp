@@ -30,7 +30,6 @@
 
 #include <boost/charconv/from_chars.hpp>
 #include <boost/charconv/to_chars.hpp>
-#include <boost/core/detail/string_view.hpp>
 #include <boost/system/result.hpp>
 #include <boost/system/system_error.hpp>
 #include <boost/throw_exception.hpp>
@@ -45,7 +44,7 @@ namespace mysql {
 namespace detail {
 
 // Helpers to format fundamental types
-inline void append_quoted_identifier(string_view name, format_context_base& ctx)
+inline void append_quoted_identifier(std::string_view name, format_context_base& ctx)
 {
     ctx.append_raw("`");
     auto& impl = access::get_impl(ctx);
@@ -70,7 +69,7 @@ void append_int(T integer, format_context_base& ctx)
     BOOST_ASSERT(res.ec == std::errc());
 
     // Copy
-    access::get_impl(ctx).output.append(string_view(buff, res.ptr - buff));
+    access::get_impl(ctx).output.append(std::string_view(buff, res.ptr - buff));
 }
 
 inline void append_double(double number, format_context_base& ctx)
@@ -97,10 +96,10 @@ inline void append_double(double number, format_context_base& ctx)
     BOOST_ASSERT(res.ec == std::errc());
 
     // Copy
-    access::get_impl(ctx).output.append(string_view(buff, res.ptr - buff));
+    access::get_impl(ctx).output.append(std::string_view(buff, res.ptr - buff));
 }
 
-inline void append_quoted_string(string_view str, format_context_base& ctx)
+inline void append_quoted_string(std::string_view str, format_context_base& ctx)
 {
     auto& impl = access::get_impl(ctx);
     impl.output.append("'");
@@ -110,7 +109,7 @@ inline void append_quoted_string(string_view str, format_context_base& ctx)
     impl.output.append("'");
 }
 
-inline void append_string(string_view str, string_view format_spec, format_context_base& ctx)
+inline void append_string(std::string_view str, std::string_view format_spec, format_context_base& ctx)
 {
     // Parse format spec
     if (format_spec.size() > 1u)
@@ -185,7 +184,7 @@ inline void append_quoted_date(date d, format_context_base& ctx)
     buffer[0] = '\'';
     std::size_t sz = detail::date_to_string(d.year(), d.month(), d.day(), std::span<char, 32>(buffer + 1, 32));
     buffer[sz + 1] = '\'';
-    access::get_impl(ctx).output.append(string_view(buffer, sz + 2));
+    access::get_impl(ctx).output.append(std::string_view(buffer, sz + 2));
 }
 
 inline void append_quoted_datetime(datetime d, format_context_base& ctx)
@@ -203,7 +202,7 @@ inline void append_quoted_datetime(datetime d, format_context_base& ctx)
         std::span<char, 64>(buffer + 1, 64)
     );
     buffer[sz + 1] = '\'';
-    access::get_impl(ctx).output.append(string_view(buffer, sz + 2));
+    access::get_impl(ctx).output.append(std::string_view(buffer, sz + 2));
 }
 
 inline void append_quoted_time(time t, format_context_base& ctx)
@@ -212,12 +211,12 @@ inline void append_quoted_time(time t, format_context_base& ctx)
     buffer[0] = '\'';
     std::size_t sz = time_to_string(t, std::span<char, 64>(buffer + 1, 64));
     buffer[sz + 1] = '\'';
-    access::get_impl(ctx).output.append(string_view(buffer, sz + 2));
+    access::get_impl(ctx).output.append(std::string_view(buffer, sz + 2));
 }
 
 inline void append_field_view(
     field_view fv,
-    string_view format_spec,
+    std::string_view format_spec,
     bool allow_specs,
     format_context_base& ctx
 )
@@ -295,13 +294,13 @@ class format_state
     bool uses_auto_ids() const noexcept { return next_arg_id_ > 0; }
     bool uses_explicit_ids() const noexcept { return next_arg_id_ == -1; }
 
-    void do_field(format_arg arg, string_view format_spec)
+    void do_field(format_arg arg, std::string_view format_spec)
     {
         ctx_.format_arg(access::get_impl(arg).value, format_spec);
     }
 
     BOOST_ATTRIBUTE_NODISCARD
-    bool do_indexed_field(int arg_id, string_view format_spec)
+    bool do_indexed_field(int arg_id, std::string_view format_spec)
     {
         BOOST_ASSERT(arg_id >= 0);
         if (static_cast<std::size_t>(arg_id) >= args_.size())
@@ -324,7 +323,7 @@ class format_state
         union data_t
         {
             unsigned short integral;
-            string_view identifier;
+            std::string_view identifier;
 
             data_t() noexcept : integral{} {}
         };
@@ -334,7 +333,7 @@ class format_state
 
         arg_id_t() noexcept : type(type_t::none), data() {}
         arg_id_t(unsigned short v) noexcept : type(type_t::integral) { data.integral = v; }
-        arg_id_t(string_view v) noexcept : type(type_t::identifier) { data.identifier = v; }
+        arg_id_t(std::string_view v) noexcept : type(type_t::identifier) { data.identifier = v; }
     };
 
     BOOST_ATTRIBUTE_NODISCARD
@@ -354,7 +353,7 @@ class format_state
             const char* name_begin = it;
             while (it != format_end && (is_name_start(*it) || is_number(*it)))
                 ++it;
-            string_view field_name(name_begin, it);
+            std::string_view field_name(name_begin, it);
             return field_name;
         }
         else
@@ -364,7 +363,7 @@ class format_state
     }
 
     BOOST_ATTRIBUTE_NODISCARD
-    static string_view parse_format_spec(const char*& it, const char* format_end)
+    static std::string_view parse_format_spec(const char*& it, const char* format_end)
     {
         if (it != format_end && *it == ':')
         {
@@ -376,7 +375,7 @@ class format_state
         }
         else
         {
-            return string_view();
+            return std::string_view();
         }
     }
 
@@ -417,7 +416,7 @@ class format_state
     }
 
     BOOST_ATTRIBUTE_NODISCARD
-    bool append_named_field(string_view field_name, string_view format_spec)
+    bool append_named_field(std::string_view field_name, std::string_view format_spec)
     {
         // Find the argument
         for (const auto& arg : args_)
@@ -435,7 +434,7 @@ class format_state
     }
 
     BOOST_ATTRIBUTE_NODISCARD
-    bool append_indexed_field(int index, string_view format_spec)
+    bool append_indexed_field(int index, std::string_view format_spec)
     {
         if (uses_auto_ids())
         {
@@ -447,7 +446,7 @@ class format_state
     }
 
     BOOST_ATTRIBUTE_NODISCARD
-    bool append_auto_field(string_view format_spec)
+    bool append_auto_field(std::string_view format_spec)
     {
         if (uses_explicit_ids())
         {
@@ -460,7 +459,7 @@ class format_state
 public:
     format_state(format_context_base& ctx, std::span<const format_arg> args) noexcept : ctx_(ctx), args_(args) {}
 
-    void format(string_view format_str)
+    void format(std::string_view format_str)
     {
         // We can use operator++ when we know a character is ASCII. Some charsets
         // allow ASCII continuation bytes, so we need to skip the entire character otherwise
@@ -525,7 +524,7 @@ public:
 }  // namespace mysql
 }  // namespace boost
 
-void boost::mysql::format_context_base::format_arg(detail::formattable_ref_impl arg, string_view format_spec)
+void boost::mysql::format_context_base::format_arg(detail::formattable_ref_impl arg, std::string_view format_spec)
 {
     switch (arg.type)
     {

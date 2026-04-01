@@ -47,7 +47,7 @@ static_assert(csha2p_hash_size <= max_hash_size, "");
 static_assert(csha2p_hash_size == SHA256_DIGEST_LENGTH, "Buffer size mismatch");
 
 inline void csha2p_hash_password_impl(
-    string_view password,
+    std::string_view password,
     std::span<const std::uint8_t, scramble_size> scramble,
     std::span<std::uint8_t, csha2p_hash_size> output
 )
@@ -74,7 +74,7 @@ inline void csha2p_hash_password_impl(
 }
 
 inline static_buffer<max_hash_size> csha2p_hash_password(
-    string_view password,
+    std::string_view password,
     std::span<const std::uint8_t, scramble_size> scramble
 )
 {
@@ -109,7 +109,7 @@ class csha2p_algo
     static next_action encrypt_password(
         connection_state_data& st,
         std::uint8_t& seqnum,
-        string_view password,
+        std::string_view password,
         std::span<const std::uint8_t, scramble_size> scramble,
         std::span<const std::uint8_t> server_key
     )
@@ -119,7 +119,7 @@ class csha2p_algo
         if (ec)
             return ec;
         return st.write(
-            string_eof{string_view(reinterpret_cast<const char*>(buff.data()), buff.size())},
+            string_eof{std::string_view(reinterpret_cast<const char*>(buff.data()), buff.size())},
             seqnum
         );
     }
@@ -130,7 +130,7 @@ public:
     next_action resume(
         connection_state_data& st,
         std::span<const std::uint8_t> server_data,
-        string_view password,
+        std::string_view password,
         std::span<const std::uint8_t, scramble_size> scramble,
         bool secure_channel,
         std::uint8_t& seqnum

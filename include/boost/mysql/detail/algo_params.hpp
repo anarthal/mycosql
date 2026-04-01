@@ -92,7 +92,7 @@ struct read_some_rows_dynamic_algo_params
 
 struct prepare_statement_algo_params
 {
-    string_view stmt_sql;
+    std::string_view stmt_sql;
 
     using result_type = statement;
 };

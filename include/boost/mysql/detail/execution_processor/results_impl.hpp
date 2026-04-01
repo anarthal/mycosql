@@ -126,10 +126,10 @@ public:
 
     unsigned get_warning_count(std::size_t index) const noexcept { return get_resultset(index).warnings; }
 
-    string_view get_info(std::size_t index) const noexcept
+    std::string_view get_info(std::size_t index) const noexcept
     {
         const auto& resultset_data = get_resultset(index);
-        return string_view(info_.data() + resultset_data.info_offset, resultset_data.info_size);
+        return std::string_view(info_.data() + resultset_data.info_offset, resultset_data.info_size);
     }
 
     bool get_is_out_params(std::size_t index) const noexcept { return get_resultset(index).is_out_params; }

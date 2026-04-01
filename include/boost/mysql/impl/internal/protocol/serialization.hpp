@@ -50,7 +50,7 @@ struct reset_connection_command
 // query
 struct query_command
 {
-    string_view query;
+    std::string_view query;
 
     void serialize(serialization_context& ctx) const
     {
@@ -62,7 +62,7 @@ struct query_command
 // prepare_statement
 struct prepare_stmt_command
 {
-    string_view stmt;
+    std::string_view stmt;
 
     void serialize(serialization_context& ctx) const
     {
@@ -93,10 +93,10 @@ struct login_request
     capabilities negotiated_capabilities;  // capabilities
     std::uint32_t max_packet_size;
     std::uint32_t collation_id;
-    string_view username;
+    std::string_view username;
     std::span<const std::uint8_t> auth_response;
-    string_view database;
-    string_view auth_plugin_name;
+    std::string_view database;
+    std::string_view auth_plugin_name;
 
     inline void serialize(serialization_context& ctx) const;
 };

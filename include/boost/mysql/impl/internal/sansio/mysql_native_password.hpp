@@ -38,7 +38,7 @@ static_assert(mnp_hash_size == SHA_DIGEST_LENGTH, "Buffer size mismatch");
 
 // SHA1( password ) XOR SHA1( "20-bytes random data from server" <concat> SHA1( SHA1( password ) ) )
 inline void mnp_hash_password_impl(
-    string_view password,
+    std::string_view password,
     std::span<const std::uint8_t, scramble_size> scramble,
     std::span<std::uint8_t, mnp_hash_size> output
 )
@@ -63,7 +63,7 @@ inline void mnp_hash_password_impl(
 
 // The static buffer size is chosen so that every plugin uses the same size
 inline static_buffer<max_hash_size> mnp_hash_password(
-    string_view password,
+    std::string_view password,
     std::span<const std::uint8_t, scramble_size> scramble
 )
 {

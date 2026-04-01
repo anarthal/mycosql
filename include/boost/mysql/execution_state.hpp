@@ -198,7 +198,7 @@ public:
      * memory owned by `*this`, and will be valid as long as `*this` or an object move-constructed
      * from `*this` are alive.
      */
-    string_view info() const noexcept { return impl_.get_info(); }
+    std::string_view info() const noexcept { return impl_.get_info(); }
 
     /**
      * \brief Returns whether the current resultset represents a procedure OUT params.

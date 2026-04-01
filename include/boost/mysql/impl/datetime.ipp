@@ -31,7 +31,7 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const datetime& value)
         value.microsecond(),
         buffer
     );
-    os << string_view(buffer, sz);
+    os << std::string_view(buffer, sz);
     return os;
 }
 

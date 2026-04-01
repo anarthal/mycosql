@@ -47,7 +47,7 @@ struct execution_request_traits<with_params_t<T...>>
             input.query,
             {{
                 {
-                    string_view(),
+                    std::string_view(),
                     formattable_ref(std::get<I>(std::forward<WithParamsType>(input).args))
                 }...
             }}

@@ -63,7 +63,7 @@ public:
         return output_string_ref(&do_append<T>, &obj);
     }
 
-    void append(string_view data)
+    void append(std::string_view data)
     {
         if (data.size() > 0u)
             append_fn_(container_, data.data(), data.size());

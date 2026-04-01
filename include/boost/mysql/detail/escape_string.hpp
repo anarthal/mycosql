@@ -25,7 +25,7 @@ struct format_options;
 namespace detail {
 
 BOOST_ATTRIBUTE_NODISCARD BOOST_MYSQL_DECL error_code
-escape_string(string_view input, const format_options& opts, char quote_char, output_string_ref output);
+escape_string(std::string_view input, const format_options& opts, char quote_char, output_string_ref output);
 
 }  // namespace detail
 }  // namespace mysql

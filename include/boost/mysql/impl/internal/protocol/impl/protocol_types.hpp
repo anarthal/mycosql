@@ -149,7 +149,7 @@ struct int_lenenc
 
 struct string_null
 {
-    string_view value;
+    std::string_view value;
 
     void serialize(serialization_context& ctx) const
     {
@@ -173,7 +173,7 @@ struct string_null
 
 struct string_eof
 {
-    string_view value;
+    std::string_view value;
 
     deserialize_errc deserialize(deserialization_context& ctx)
     {
@@ -188,7 +188,7 @@ struct string_eof
 
 struct string_lenenc
 {
-    string_view value;
+    std::string_view value;
 
     deserialize_errc deserialize(deserialization_context& ctx)
     {

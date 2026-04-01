@@ -43,7 +43,7 @@ inline std::ostream& print_blob(std::ostream& os, blob_view value)
         byte_to_hex(value[i], buffer + 2);
 
         // Insert
-        os << string_view(buffer, 4);
+        os << std::string_view(buffer, 4);
     }
     os << " }";
     return os;
@@ -53,7 +53,7 @@ inline std::ostream& print_time(std::ostream& os, const boost::mysql::time& valu
 {
     char buffer[64]{};
     std::size_t sz = detail::time_to_string(value, buffer);
-    os << string_view(buffer, sz);
+    os << std::string_view(buffer, sz);
     return os;
 }
 

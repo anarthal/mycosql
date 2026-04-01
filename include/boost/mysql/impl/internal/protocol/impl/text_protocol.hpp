@@ -34,7 +34,7 @@ namespace boost {
 namespace mysql {
 namespace detail {
 
-inline deserialize_errc deserialize_text_field(string_view from, const metadata& meta, field_view& output);
+inline deserialize_errc deserialize_text_field(std::string_view from, const metadata& meta, field_view& output);
 
 }
 }  // namespace mysql
@@ -54,7 +54,7 @@ BOOST_INLINE_CONSTEXPR unsigned time_max_hour = 838;
 
 // Integers
 template <class T>
-inline deserialize_errc deserialize_text_value_int_impl(string_view from, field_view& to)
+inline deserialize_errc deserialize_text_value_int_impl(std::string_view from, field_view& to)
 {
     // Iterators
     const char* begin = from.data();
@@ -73,7 +73,7 @@ inline deserialize_errc deserialize_text_value_int_impl(string_view from, field_
     return deserialize_errc::ok;
 }
 
-inline deserialize_errc deserialize_text_value_int(string_view from, field_view& to, const metadata& meta)
+inline deserialize_errc deserialize_text_value_int(std::string_view from, field_view& to, const metadata& meta)
 {
     return meta.is_unsigned() ? deserialize_text_value_int_impl<std::uint64_t>(from, to)
                               : deserialize_text_value_int_impl<std::int64_t>(from, to);
@@ -81,7 +81,7 @@ inline deserialize_errc deserialize_text_value_int(string_view from, field_view&
 
 // Floating points
 template <class T>
-inline deserialize_errc deserialize_text_value_float(string_view from, field_view& to)
+inline deserialize_errc deserialize_text_value_float(std::string_view from, field_view& to)
 {
     // Iterators
     const char* begin = from.data();
@@ -101,13 +101,13 @@ inline deserialize_errc deserialize_text_value_float(string_view from, field_vie
 }
 
 // Strings
-inline deserialize_errc deserialize_text_value_string(string_view from, field_view& to)
+inline deserialize_errc deserialize_text_value_string(std::string_view from, field_view& to)
 {
     to = field_view(from);
     return deserialize_errc::ok;
 }
 
-inline deserialize_errc deserialize_text_value_blob(string_view from, field_view& to) noexcept
+inline deserialize_errc deserialize_text_value_blob(std::string_view from, field_view& to) noexcept
 {
     to = field_view(to_span(from));
     return deserialize_errc::ok;
@@ -219,7 +219,7 @@ inline deserialize_errc deserialize_microsecond(
     return deserialize_errc::ok;
 }
 
-inline deserialize_errc deserialize_text_value_date(string_view from, field_view& to)
+inline deserialize_errc deserialize_text_value_date(std::string_view from, field_view& to)
 {
     // Iterators
     const char* it = from.data();
@@ -241,7 +241,7 @@ inline deserialize_errc deserialize_text_value_date(string_view from, field_view
 }
 
 inline deserialize_errc deserialize_text_value_datetime(
-    string_view from,
+    std::string_view from,
     field_view& to,
     const metadata& meta
 )
@@ -310,7 +310,7 @@ inline deserialize_errc deserialize_text_value_datetime(
     return deserialize_errc::ok;
 }
 
-inline deserialize_errc deserialize_text_value_time(string_view from, field_view& to, const metadata& meta)
+inline deserialize_errc deserialize_text_value_time(std::string_view from, field_view& to, const metadata& meta)
 {
     // Iterators
     const char* it = from.data();
@@ -387,7 +387,7 @@ inline deserialize_errc deserialize_text_value_time(string_view from, field_view
 }  // namespace boost
 
 boost::mysql::detail::deserialize_errc boost::mysql::detail::deserialize_text_field(
-    string_view from,
+    std::string_view from,
     const metadata& meta,
     field_view& output
 )

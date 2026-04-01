@@ -67,7 +67,7 @@ inline error_code translate_openssl_error(
 }
 
 inline container::small_vector<std::uint8_t, 512> csha2p_salt_password(
-    string_view password,
+    std::string_view password,
     std::span<const std::uint8_t, scramble_size> scramble
 )
 {
@@ -84,7 +84,7 @@ inline container::small_vector<std::uint8_t, 512> csha2p_salt_password(
 }
 
 inline error_code csha2p_encrypt_password(
-    string_view password,
+    std::string_view password,
     std::span<const std::uint8_t, scramble_size> scramble,
     std::span<const std::uint8_t> server_key,
     container::small_vector<std::uint8_t, 512>& output,

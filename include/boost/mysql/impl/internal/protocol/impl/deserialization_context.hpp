@@ -64,9 +64,9 @@ public:
     }
     void rewind(std::size_t sz) { first_ -= sz; }
     bool enough_size(std::size_t required_size) const { return size() >= required_size; }
-    string_view get_string(std::size_t sz) const
+    std::string_view get_string(std::size_t sz) const
     {
-        return string_view(reinterpret_cast<const char*>(first_), sz);
+        return std::string_view(reinterpret_cast<const char*>(first_), sz);
     }
     error_code check_extra_bytes() const
     {

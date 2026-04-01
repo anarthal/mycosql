@@ -97,10 +97,10 @@ public:
         return eof_data_.warnings;
     }
 
-    string_view get_info() const noexcept
+    std::string_view get_info() const noexcept
     {
         BOOST_ASSERT(eof_data_.has_value);
-        return string_view(info_.data(), info_.size());
+        return std::string_view(info_.data(), info_.size());
     }
 
     bool get_is_out_params() const noexcept
