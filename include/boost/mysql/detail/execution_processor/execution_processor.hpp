@@ -13,7 +13,6 @@
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_mode.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/coldef_view.hpp>
@@ -22,11 +21,12 @@
 
 #include <boost/assert.hpp>
 #include <boost/config.hpp>
-#include <span>
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
+#include <string_view>
 
 namespace boost {
 namespace mysql {
@@ -121,7 +121,11 @@ public:
     void on_row_batch_finish() { on_row_batch_finish_impl(); }
 
     BOOST_ATTRIBUTE_NODISCARD
-    error_code on_row(std::span<const std::uint8_t> msg, const output_ref& ref, std::vector<field_view>& storage)
+    error_code on_row(
+        std::span<const std::uint8_t> msg,
+        const output_ref& ref,
+        std::vector<field_view>& storage
+    )
     {
         BOOST_ASSERT(is_reading_rows());
         return on_row_impl(msg, ref, storage);

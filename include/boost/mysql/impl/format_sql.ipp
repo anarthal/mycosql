@@ -17,7 +17,6 @@
 #include <boost/mysql/field_kind.hpp>
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/format_sql.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/escape_string.hpp>
@@ -38,6 +37,7 @@
 #include <cstddef>
 #include <limits>
 #include <string>
+#include <string_view>
 
 namespace boost {
 namespace mysql {
@@ -182,7 +182,8 @@ inline void append_quoted_date(date d, format_context_base& ctx)
 {
     char buffer[34];
     buffer[0] = '\'';
-    std::size_t sz = detail::date_to_string(d.year(), d.month(), d.day(), std::span<char, 32>(buffer + 1, 32));
+    std::size_t
+        sz = detail::date_to_string(d.year(), d.month(), d.day(), std::span<char, 32>(buffer + 1, 32));
     buffer[sz + 1] = '\'';
     access::get_impl(ctx).output.append(std::string_view(buffer, sz + 2));
 }
@@ -457,7 +458,9 @@ class format_state
     }
 
 public:
-    format_state(format_context_base& ctx, std::span<const format_arg> args) noexcept : ctx_(ctx), args_(args) {}
+    format_state(format_context_base& ctx, std::span<const format_arg> args) noexcept : ctx_(ctx), args_(args)
+    {
+    }
 
     void format(std::string_view format_str)
     {
@@ -524,7 +527,10 @@ public:
 }  // namespace mysql
 }  // namespace boost
 
-void boost::mysql::format_context_base::format_arg(detail::formattable_ref_impl arg, std::string_view format_spec)
+void boost::mysql::format_context_base::format_arg(
+    detail::formattable_ref_impl arg,
+    std::string_view format_spec
+)
 {
     switch (arg.type)
     {
@@ -564,7 +570,7 @@ std::string boost::mysql::format_sql(
     return std::move(ctx).get().value();
 }
 
-std::pair<bool, boost::mysql::string_view> boost::mysql::detail::parse_range_specifiers(
+std::pair<bool, std::string_view> boost::mysql::detail::parse_range_specifiers(
     const char* spec_begin,
     const char* spec_end
 )

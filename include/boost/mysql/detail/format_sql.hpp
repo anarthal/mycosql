@@ -10,12 +10,12 @@
 
 #include <boost/mysql/constant_string_view.hpp>
 #include <boost/mysql/field_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/writable_field_traits.hpp>
 
 #include <iterator>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 

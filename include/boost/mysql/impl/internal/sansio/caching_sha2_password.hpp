@@ -10,7 +10,6 @@
 
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/next_action.hpp>
 
@@ -24,7 +23,6 @@
 
 #include <boost/asio/ssl/error.hpp>
 #include <boost/container/small_vector.hpp>
-#include <span>
 #include <boost/system/result.hpp>
 #include <boost/system/system_category.hpp>
 
@@ -32,6 +30,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <openssl/sha.h>
+#include <span>
+#include <string_view>
 
 // Reference:
 // https://dev.mysql.com/doc/dev/mysql-server/latest/page_caching_sha2_authentication_exchanges.html

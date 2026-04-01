@@ -8,11 +8,10 @@
 #ifndef BOOST_MYSQL_DETAIL_OK_VIEW_HPP
 #define BOOST_MYSQL_DETAIL_OK_VIEW_HPP
 
-#include <boost/mysql/string_view.hpp>
-
 #include <boost/mysql/detail/flags.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

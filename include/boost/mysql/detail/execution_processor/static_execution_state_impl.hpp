@@ -17,7 +17,6 @@
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/execution_processor/execution_processor.hpp>
 #include <boost/mysql/detail/typing/row_traits.hpp>
@@ -26,14 +25,18 @@
 
 #include <array>
 #include <cstddef>
+#include <string_view>
 #include <vector>
 
 namespace boost {
 namespace mysql {
 namespace detail {
 
-using execst_parse_fn_t =
-    error_code (*)(std::span<const std::size_t> pos_map, std::span<const field_view> from, const output_ref& ref);
+using execst_parse_fn_t = error_code (*)(
+    std::span<const std::size_t> pos_map,
+    std::span<const field_view> from,
+    const output_ref& ref
+);
 
 struct execst_resultset_descriptor
 {
@@ -181,7 +184,10 @@ private:
     // Auxiliar
     name_table_t current_name_table() const noexcept { return ext_.name_table(resultset_index_ - 1); }
     std::span<std::size_t> current_pos_map() noexcept { return ext_.pos_map(resultset_index_ - 1); }
-    std::span<const std::size_t> current_pos_map() const noexcept { return ext_.pos_map(resultset_index_ - 1); }
+    std::span<const std::size_t> current_pos_map() const noexcept
+    {
+        return ext_.pos_map(resultset_index_ - 1);
+    }
 
     error_code meta_check(diagnostics& diag) const
     {

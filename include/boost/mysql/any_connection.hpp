@@ -13,7 +13,6 @@
 #include <boost/mysql/defaults.hpp>
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/algo_params.hpp>
@@ -36,6 +35,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -542,7 +542,8 @@ public:
     //      * \li If `req` is `std::string_view`, the string pointed to by `req`
     //      *     must be kept alive by the caller until the operation is initiated.
     //      * \li If `req` is a \ref bound_statement_tuple, and any of the parameters is a reference
-    //      *     type (like `std::string_view`), the caller must keep the values pointed by these references alive
+    //      *     type (like `std::string_view`), the caller must keep the values pointed by these references
+    //      alive
     //      *     until the operation is initiated.
     //      * \li If `req` is a \ref bound_statement_iterator_range, the caller must keep objects in
     //      *     the iterator range passed to \ref statement::bind alive until the  operation is initiated.

@@ -9,9 +9,9 @@
 #define BOOST_MYSQL_DETAIL_COLDEF_VIEW_HPP
 
 #include <boost/mysql/column_type.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <cstdint>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

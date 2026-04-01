@@ -10,13 +10,13 @@
 
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/assert.hpp>
-#include <span>
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

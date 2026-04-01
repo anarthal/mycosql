@@ -9,12 +9,13 @@
 #define BOOST_MYSQL_DETAIL_ESCAPE_STRING_HPP
 
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/config.hpp>
 #include <boost/mysql/detail/output_string.hpp>
 
 #include <boost/config.hpp>
+
+#include <string_view>
 
 namespace boost {
 namespace mysql {

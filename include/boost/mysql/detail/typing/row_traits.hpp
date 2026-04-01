@@ -18,7 +18,6 @@
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/config.hpp>
 #include <boost/mysql/detail/typing/meta_check_context.hpp>
@@ -32,6 +31,7 @@
 #include <boost/mp11/utility.hpp>
 
 #include <cstddef>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -103,8 +103,9 @@ using row_members = describe::
     describe_members<DescribeStruct, describe::mod_public | describe::mod_inherited>;
 
 template <template <class...> class ListType, class... MemberDescriptor>
-constexpr array_wrapper<std::string_view, sizeof...(MemberDescriptor)> get_describe_names(ListType<
-                                                                                     MemberDescriptor...>)
+constexpr array_wrapper<std::string_view, sizeof...(MemberDescriptor)> get_describe_names(
+    ListType<MemberDescriptor...>
+)
 {
     return {{std::string_view(MemberDescriptor::name, get_length(MemberDescriptor::name))...}};
 }

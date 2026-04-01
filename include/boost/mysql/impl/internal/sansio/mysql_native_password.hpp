@@ -9,19 +9,19 @@
 #define BOOST_MYSQL_IMPL_INTERNAL_SANSIO_MYSQL_NATIVE_PASSWORD_HPP
 
 #include <boost/mysql/client_errc.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/impl/internal/protocol/static_buffer.hpp>
 #include <boost/mysql/impl/internal/sansio/auth_plugin_common.hpp>
 
 #include <boost/config.hpp>
-#include <span>
 #include <boost/system/result.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <openssl/sha.h>
+#include <span>
+#include <string_view>
 
 // Reference:
 // https://dev.mysql.com/doc/dev/mysql-server/8.4.4/page_protocol_connection_phase_authentication_methods_native_password_authentication.html
@@ -73,7 +73,11 @@ inline static_buffer<max_hash_size> mnp_hash_password(
 
     // Run the algorithm
     static_buffer<max_hash_size> res(mnp_hash_size);
-    mnp_hash_password_impl(password, scramble, std::span<std::uint8_t, mnp_hash_size>(res.data(), mnp_hash_size));
+    mnp_hash_password_impl(
+        password,
+        scramble,
+        std::span<std::uint8_t, mnp_hash_size>(res.data(), mnp_hash_size)
+    );
     return res;
 }
 

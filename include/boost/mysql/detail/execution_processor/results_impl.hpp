@@ -14,13 +14,14 @@
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
 #include <boost/mysql/rows_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/config.hpp>
 #include <boost/mysql/detail/execution_processor/execution_processor.hpp>
 #include <boost/mysql/detail/row_impl.hpp>
 
 #include <boost/assert.hpp>
+
+#include <string_view>
 
 namespace boost {
 namespace mysql {
@@ -151,8 +152,11 @@ private:
     error_code on_meta_impl(const coldef_view&, bool, diagnostics&) override final;
 
     BOOST_MYSQL_DECL
-    error_code on_row_impl(std::span<const std::uint8_t> msg, const output_ref&, std::vector<field_view>&)
-        override final;
+    error_code on_row_impl(
+        std::span<const std::uint8_t> msg,
+        const output_ref&,
+        std::vector<field_view>&
+    ) override final;
 
     BOOST_MYSQL_DECL
     error_code on_row_ok_packet_impl(const ok_view& pack) override final;

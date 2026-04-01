@@ -14,7 +14,6 @@
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/config.hpp>
@@ -22,6 +21,7 @@
 
 #include <memory>
 #include <sstream>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

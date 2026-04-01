@@ -8,11 +8,10 @@
 #ifndef BOOST_MYSQL_DIAGNOSTICS_HPP
 #define BOOST_MYSQL_DIAGNOSTICS_HPP
 
-#include <boost/mysql/string_view.hpp>
-
 #include <boost/mysql/detail/access.hpp>
 
 #include <string>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

@@ -12,7 +12,6 @@
 #include <boost/mysql/resultset.hpp>
 #include <boost/mysql/resultset_view.hpp>
 #include <boost/mysql/rows_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/execution_processor/results_impl.hpp>
@@ -22,6 +21,7 @@
 #include <boost/throw_exception.hpp>
 
 #include <stdexcept>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

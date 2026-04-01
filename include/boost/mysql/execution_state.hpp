@@ -9,13 +9,13 @@
 #define BOOST_MYSQL_EXECUTION_STATE_HPP
 
 #include <boost/mysql/metadata_collection_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/execution_processor/execution_state_impl.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

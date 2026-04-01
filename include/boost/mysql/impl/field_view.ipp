@@ -11,7 +11,6 @@
 #pragma once
 
 #include <boost/mysql/field_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/impl/internal/byte_to_hex.hpp>
 #include <boost/mysql/impl/internal/dt_to_string.hpp>
@@ -20,6 +19,7 @@
 
 #include <cstddef>
 #include <ostream>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

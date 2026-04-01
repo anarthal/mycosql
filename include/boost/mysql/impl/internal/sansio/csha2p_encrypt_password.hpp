@@ -12,13 +12,11 @@
 
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/impl/internal/sansio/auth_plugin_common.hpp>
 
 #include <boost/assert/source_location.hpp>
 #include <boost/container/small_vector.hpp>
-#include <span>
 #include <boost/system/error_category.hpp>
 #include <boost/system/system_category.hpp>
 
@@ -29,6 +27,8 @@
 #include <openssl/evp.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
+#include <span>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

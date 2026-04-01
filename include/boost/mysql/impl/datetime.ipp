@@ -11,12 +11,12 @@
 #pragma once
 
 #include <boost/mysql/datetime.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/impl/internal/dt_to_string.hpp>
 
 #include <cstddef>
 #include <ostream>
+#include <string_view>
 
 std::ostream& boost::mysql::operator<<(std::ostream& os, const datetime& value)
 {

@@ -9,7 +9,6 @@
 #define BOOST_MYSQL_METADATA_HPP
 
 #include <boost/mysql/column_type.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/coldef_view.hpp>
@@ -18,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <string_view>
 #include <vector>
 
 namespace boost {
@@ -169,7 +169,10 @@ public:
      * The returned reference is valid as long as `*this` is alive and hasn't been
      * assigned to or moved from.
      */
-    std::string_view original_column_name() const noexcept { return substring(org_name_offset_, strings_.size()); }
+    std::string_view original_column_name() const noexcept
+    {
+        return substring(org_name_offset_, strings_.size());
+    }
 
     /**
      * \brief Returns the ID of the collation that fields belonging to this column use.

@@ -14,11 +14,12 @@
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/escape_string.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/output_string.hpp>
 
 #include <boost/mysql/impl/internal/call_next_char.hpp>
+
+#include <string_view>
 
 namespace boost {
 namespace mysql {

@@ -9,11 +9,10 @@
 #define BOOST_MYSQL_DETAIL_ANY_EXECUTION_REQUEST_HPP
 
 #include <boost/mysql/constant_string_view.hpp>
-#include <boost/mysql/string_view.hpp>
-
-#include <span>
 
 #include <cstdint>
+#include <span>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -74,9 +73,14 @@ struct execution_request_traits : no_execution_request_traits
 };
 
 template <class T>
-struct execution_request_traits<T, typename std::enable_if<std::is_convertible<T, std::string_view>::value>::type>
+struct execution_request_traits<
+    T,
+    typename std::enable_if<std::is_convertible<T, std::string_view>::value>::type>
 {
-    static any_execution_request make_request(std::string_view input, std::vector<field_view>&) { return input; }
+    static any_execution_request make_request(std::string_view input, std::vector<field_view>&)
+    {
+        return input;
+    }
 };
 
 }  // namespace detail

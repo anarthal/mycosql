@@ -8,12 +8,11 @@
 #ifndef BOOST_MYSQL_CONSTANT_STRING_VIEW_HPP
 #define BOOST_MYSQL_CONSTANT_STRING_VIEW_HPP
 
-#include <boost/mysql/string_view.hpp>
-
 #include <boost/mysql/detail/config.hpp>
 
 #include <boost/config.hpp>
 
+#include <string_view>
 #include <type_traits>
 
 namespace boost {
@@ -97,7 +96,10 @@ public:
  * \par Object lifetimes
  * The returned value has the same lifetime semantics as the passed view.
  */
-constexpr constant_string_view runtime(std::string_view value) noexcept { return constant_string_view(value, 0); }
+constexpr constant_string_view runtime(std::string_view value) noexcept
+{
+    return constant_string_view(value, 0);
+}
 
 }  // namespace mysql
 }  // namespace boost

@@ -12,7 +12,6 @@
 #include <boost/mysql/date.hpp>
 #include <boost/mysql/datetime.hpp>
 #include <boost/mysql/field_kind.hpp>
-#include <boost/mysql/string_view.hpp>
 #include <boost/mysql/time.hpp>
 
 #include <boost/mysql/detail/access.hpp>
@@ -25,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <string_view>
 
 namespace boost {
 namespace mysql {
@@ -53,8 +53,8 @@ namespace mysql {
  *     `field` is.
  * \li If it was created from a scalar (null, integral, floating point, date, datetime or time), the
  *     `field_view` has value semnatics and will always be valid.
- * \li If it was created from a string or blob type, the `field_view` acts as a `std::string_view` or `blob_view`,
- *     and will be valid as long as the original string/blob is.
+ * \li If it was created from a string or blob type, the `field_view` acts as a `std::string_view` or
+ * `blob_view`, and will be valid as long as the original string/blob is.
  * \n
  * Calling any member function on a `field_view` that has been invalidated results in undefined
  * behavior.
@@ -414,7 +414,8 @@ public:
      */
     BOOST_CXX14_CONSTEXPR inline std::string_view get_string() const noexcept
     {
-        return is_field_ptr() ? std::string_view(impl_.repr.field_ptr->get<std::string>()) : impl_.repr.string;
+        return is_field_ptr() ? std::string_view(impl_.repr.field_ptr->get<std::string>())
+                              : impl_.repr.string;
     }
 
     /**

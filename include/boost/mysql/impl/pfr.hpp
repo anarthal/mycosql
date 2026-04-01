@@ -19,7 +19,6 @@
 #endif
 
 #include <boost/mysql/pfr.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/typing/row_traits.hpp>
 
@@ -27,6 +26,7 @@
 #include <boost/pfr/core_name.hpp>
 #include <boost/pfr/traits.hpp>
 
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -60,7 +60,9 @@ using pfr_fields_t = decltype(pfr::structure_to_tuple(std::declval<const T&>()))
 
 // PFR field names use std::string_view
 template <std::size_t N>
-constexpr std::array<std::string_view, N> to_name_table_storage(std::array<std::string_view, N> input) noexcept
+constexpr std::array<std::string_view, N> to_name_table_storage(
+    std::array<std::string_view, N> input
+) noexcept
 {
     std::array<std::string_view, N> res{};
     for (std::size_t i = 0; i < N; ++i)

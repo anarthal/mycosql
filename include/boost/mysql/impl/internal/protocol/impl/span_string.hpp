@@ -8,11 +8,9 @@
 #ifndef BOOST_MYSQL_IMPL_INTERNAL_PROTOCOL_IMPL_SPAN_STRING_HPP
 #define BOOST_MYSQL_IMPL_INTERNAL_PROTOCOL_IMPL_SPAN_STRING_HPP
 
-#include <boost/mysql/string_view.hpp>
-
-#include <span>
-
 #include <cstdint>
+#include <span>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

@@ -9,13 +9,13 @@
 #define BOOST_MYSQL_IMPL_INTERNAL_PROTOCOL_IMPL_BIT_DESERIALIZATION_HPP
 
 #include <boost/mysql/field_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/impl/internal/protocol/impl/deserialization_context.hpp>
 
 #include <boost/endian/conversion.hpp>
 
 #include <cstring>
+#include <string_view>
 
 namespace boost {
 namespace mysql {

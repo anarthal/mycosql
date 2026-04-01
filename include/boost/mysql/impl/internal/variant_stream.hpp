@@ -10,7 +10,6 @@
 
 #include <boost/mysql/any_address.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/engine.hpp>
@@ -20,13 +19,13 @@
 
 #include <boost/capy/ex/execution_context.hpp>
 #include <boost/capy/io_task.hpp>
-#include <span>
 #include <boost/corosio/native/native_socket_option.hpp>
 #include <boost/corosio/resolver.hpp>
 #include <boost/corosio/resolver_results.hpp>
 #include <boost/corosio/tcp_socket.hpp>
 
 #include <string>
+#include <string_view>
 #include <system_error>
 
 namespace boost {

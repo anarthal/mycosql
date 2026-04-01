@@ -12,7 +12,6 @@
 #include <boost/mysql/datetime.hpp>
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/metadata.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/mysql/detail/datetime.hpp>
 
@@ -28,13 +27,18 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include <system_error>
 
 namespace boost {
 namespace mysql {
 namespace detail {
 
-inline deserialize_errc deserialize_text_field(std::string_view from, const metadata& meta, field_view& output);
+inline deserialize_errc deserialize_text_field(
+    std::string_view from,
+    const metadata& meta,
+    field_view& output
+);
 
 }
 }  // namespace mysql
@@ -73,7 +77,11 @@ inline deserialize_errc deserialize_text_value_int_impl(std::string_view from, f
     return deserialize_errc::ok;
 }
 
-inline deserialize_errc deserialize_text_value_int(std::string_view from, field_view& to, const metadata& meta)
+inline deserialize_errc deserialize_text_value_int(
+    std::string_view from,
+    field_view& to,
+    const metadata& meta
+)
 {
     return meta.is_unsigned() ? deserialize_text_value_int_impl<std::uint64_t>(from, to)
                               : deserialize_text_value_int_impl<std::int64_t>(from, to);
@@ -310,7 +318,11 @@ inline deserialize_errc deserialize_text_value_datetime(
     return deserialize_errc::ok;
 }
 
-inline deserialize_errc deserialize_text_value_time(std::string_view from, field_view& to, const metadata& meta)
+inline deserialize_errc deserialize_text_value_time(
+    std::string_view from,
+    field_view& to,
+    const metadata& meta
+)
 {
     // Iterators
     const char* it = from.data();

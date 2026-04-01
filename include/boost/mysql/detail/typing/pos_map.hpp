@@ -11,13 +11,13 @@
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
-#include <boost/mysql/string_view.hpp>
 
 #include <boost/assert.hpp>
 #include <boost/config.hpp>
-#include <span>
 
 #include <cstddef>
+#include <span>
+#include <string_view>
 
 namespace boost {
 namespace mysql {
