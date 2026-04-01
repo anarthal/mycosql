@@ -8,34 +8,24 @@
 #ifndef BOOST_MYSQL_ANY_CONNECTION_HPP
 #define BOOST_MYSQL_ANY_CONNECTION_HPP
 
-#include <boost/mysql/any_address.hpp>
 #include <boost/mysql/character_set.hpp>
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/connect_params.hpp>
 #include <boost/mysql/defaults.hpp>
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
-#include <boost/mysql/execution_state.hpp>
 #include <boost/mysql/format_sql.hpp>
 #include <boost/mysql/metadata.hpp>
-#include <boost/mysql/pipeline.hpp>
 #include <boost/mysql/rows_view.hpp>
+#include <boost/mysql/statement.hpp>
 
 #include <boost/mysql/detail/access.hpp>
-#include <boost/mysql/detail/algo_params.hpp>
 #include <boost/mysql/detail/any_execution_request.hpp>
-#include <boost/mysql/detail/config.hpp>
-#include <boost/mysql/detail/connect_params_helpers.hpp>
-#include <boost/mysql/detail/engine.hpp>
 #include <boost/mysql/detail/execution_concepts.hpp>
 #include <boost/mysql/detail/execution_processor/execution_processor.hpp>
 
-#include <boost/mysql/impl/internal/sansio/connection_state.hpp>
-
-#include <boost/assert.hpp>
 #include <boost/capy/concept/executor.hpp>
 #include <boost/capy/ex/execution_context.hpp>
-#include <boost/capy/ex/executor_ref.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/optional/optional.hpp>
 #include <boost/system/result.hpp>
@@ -45,8 +35,6 @@
 #include <memory>
 #include <span>
 #include <string_view>
-#include <type_traits>
-#include <utility>
 #include <vector>
 
 namespace boost {
@@ -55,6 +43,10 @@ namespace mysql {
 // Forward declarations
 template <class... StaticRow>
 class static_execution_state;
+
+class execution_state;
+class pipeline_request;
+class stage_response;
 
 /**
  * \brief Configuration parameters that can be passed to \ref any_connection's constructor.
@@ -152,31 +144,22 @@ struct any_connection_params
  */
 class any_connection
 {
-    // TODO: reduce this
-    struct impl_t
-    {
-        detail::connection_state st;
-        detail::engine eng;
-    };
-
+    struct impl_t;
     std::unique_ptr<impl_t> impl_;
 
-#ifndef BOOST_MYSQL_DOXYGEN
-    friend struct detail::access;
-#endif
+    // Private helpers for template functions
+    std::vector<field_view>& shared_fields();
 
-    static std::unique_ptr<detail::mysql_stream> create_variant_stream(
-        capy::execution_context& ctx
-        /*, asio::ssl::context* ctx*/
+    // Non-template I/O impl functions
+    capy::io_task<diagnostics> start_execution_impl(
+        detail::any_execution_request req,
+        detail::execution_processor* proc
     );
-
-    any_connection(std::unique_ptr<detail::mysql_stream> stream, any_connection_params params)
-        : impl_(new impl_t{
-              {params.initial_buffer_size, params.max_buffer_size, stream->supports_tls()},
-              std::move(stream),
-    })
-    {
-    }
+    capy::io_task<diagnostics, std::size_t> read_some_rows_impl(
+        detail::execution_processor* proc,
+        detail::output_ref output
+    );
+    capy::io_task<diagnostics> read_resultset_head_impl(detail::execution_processor* proc);
 
 public:
     /**
@@ -205,20 +188,17 @@ public:
      * This function participates in overload resolution only if `ExecutionContext`
      * satisfies the `ExecutionContext` requirements imposed by Boost.Asio.
      */
-    any_connection(capy::execution_context& ctx, any_connection_params params = {})
-        : any_connection(create_variant_stream(ctx), params)
-    {
-    }
+    any_connection(capy::execution_context& ctx, any_connection_params params = {});
 
     /**
      * \brief Move constructor.
      */
-    any_connection(any_connection&& other) = default;
+    any_connection(any_connection&& other) noexcept;  // TODO
 
     /**
      * \brief Move assignment.
      */
-    any_connection& operator=(any_connection&& rhs) = default;
+    any_connection& operator=(any_connection&& rhs) noexcept;
 
 #ifndef BOOST_MYSQL_DOXYGEN
     any_connection(const any_connection&) = delete;
@@ -232,17 +212,7 @@ public:
      * If you require a clean close, call \ref close or \ref async_close before the connection
      * is destroyed.
      */
-    ~any_connection() = default;
-
-    // /// The executor type associated to this object.
-    // using executor_type = asio::any_io_executor;
-
-    // /**
-    //  * \brief Retrieves the executor associated to this object.
-    //  * \par Exception safety
-    //  * No-throw guarantee.
-    //  */
-    // executor_type get_executor() noexcept { return impl_.get_engine().get_executor(); }
+    ~any_connection();
 
     /**
      * \brief Returns whether the connection negotiated the use of SSL or not.
@@ -257,7 +227,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    bool uses_ssl() const noexcept { return impl_->st.data().tls_active; }
+    bool uses_ssl() const noexcept;
 
     /**
      * \brief Returns whether backslashes are being treated as escape sequences.
@@ -282,7 +252,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    bool backslash_escapes() const noexcept { return impl_->st.data().backslash_escapes; }
+    bool backslash_escapes() const noexcept;
 
     /**
      * \brief Returns the character set used by this connection.
@@ -312,13 +282,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    system::result<character_set> current_character_set() const noexcept
-    {
-        auto& data = impl_->st.data();
-        if (data.current_charset.name == nullptr)
-            return error_code(client_errc::unknown_character_set);
-        return data.current_charset;
-    }
+    system::result<character_set> current_character_set() const noexcept;
 
     /**
      * \brief Returns format options suitable to format SQL according to the current connection
@@ -333,13 +297,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    system::result<format_options> format_opts() const noexcept
-    {
-        auto res = current_character_set();
-        if (res.has_error())
-            return res.error();
-        return format_options{res.value(), backslash_escapes()};
-    }
+    system::result<format_options> format_opts() const noexcept;
 
     /**
      * \brief Returns the current metadata mode that this connection is using.
@@ -349,7 +307,7 @@ public:
      *
      * \returns The metadata mode that will be used for queries and statement executions.
      */
-    metadata_mode meta_mode() const noexcept { return impl_->st.data().meta_mode; }
+    metadata_mode meta_mode() const noexcept;
 
     /**
      * \brief Sets the metadata mode.
@@ -364,7 +322,7 @@ public:
      *
      * \param v The new metadata mode.
      */
-    void set_meta_mode(metadata_mode v) noexcept { impl_->st.data().meta_mode = v; }
+    void set_meta_mode(metadata_mode v) noexcept;
 
     /**
      * \brief Retrieves the connection id associated to the current session.
@@ -399,13 +357,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    boost::optional<std::uint32_t> connection_id() const noexcept
-    {
-        auto id = impl_->st.data().connection_id;
-        if (id == 0)
-            return {};
-        return id;
-    }
+    boost::optional<std::uint32_t> connection_id() const noexcept;
 
     /**
      * \brief Establishes a connection to a MySQL server.
@@ -443,18 +395,7 @@ public:
      * The default collation (`utf8mb4_general_ci`) is the only one guaranteed to be in the set of well-known
      * collations.
      */
-    capy::io_task<diagnostics> connect(const connect_params& params)
-    {
-        detail::connect_algo_params p{
-            &params.server_address,
-            detail::make_hparams(params),
-            params.server_address.type() == address_type::unix_path
-        };
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> connect(const connect_params& params);
 
     /**
      * \brief Executes a text query or prepared statement.
@@ -474,31 +415,18 @@ public:
     template <BOOST_MYSQL_EXECUTION_REQUEST ExecutionRequest, BOOST_MYSQL_RESULTS_TYPE ResultsType>
     capy::io_task<diagnostics> execute(ExecutionRequest&& req, ResultsType& result)
     {
-        // Type-erase the request
         auto req_ref = detail::execution_request_traits<std::decay_t<ExecutionRequest>>::make_request(
             std::forward<ExecutionRequest>(req),
-            impl_->st.data().shared_fields
+            shared_fields()
         );
-
-        // Type-erase the results
         auto* results_ref = &detail::access::get_impl(result).get_interface();
-
-        // Run the operation
         co_return co_await execute_impl(req_ref, results_ref);
     }
 
-    // TODO: hide this
     capy::io_task<diagnostics> execute_impl(
         detail::any_execution_request req,
         detail::execution_processor* proc
-    )
-    {
-        detail::execute_algo_params p{req, proc};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    );
 
     /**
      * \brief Prepares a statement server-side.
@@ -507,14 +435,7 @@ public:
      * \n
      * The returned statement has `valid() == true`.
      */
-    capy::io_task<diagnostics, statement> prepare_statement(std::string_view stmt)
-    {
-        detail::prepare_statement_algo_params p{stmt};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag), impl_->st.result<detail::prepare_statement_algo_params>()};
-    }
+    capy::io_task<diagnostics, statement> prepare_statement(std::string_view stmt);
 
     /**
      * \brief Closes a statement, deallocating it from the server.
@@ -524,14 +445,7 @@ public:
      * \par Preconditions
      *    `stmt.valid() == true`
      */
-    capy::io_task<diagnostics> close_statement(const statement& stmt)
-    {
-        detail::close_statement_algo_params p{stmt.id()};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> close_statement(const statement& stmt);
 
     /**
      * \brief Starts a SQL execution as a multi-function operation.
@@ -564,13 +478,9 @@ public:
     {
         auto req_ref = detail::execution_request_traits<std::decay_t<ExecutionRequest>>::make_request(
             std::forward<ExecutionRequest>(req),
-            impl_->st.data().shared_fields
+            shared_fields()
         );
-        detail::start_execution_algo_params p{req_ref, &detail::access::get_impl(st).get_interface()};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
+        co_return co_await start_execution_impl(req_ref, &detail::access::get_impl(st).get_interface());
     }
 
     /**
@@ -588,14 +498,7 @@ public:
      * The returned view points into memory owned by `*this`. It will be valid until
      * `*this` performs the next network operation or is destroyed.
      */
-    capy::io_task<diagnostics, rows_view> read_some_rows(execution_state& st)
-    {
-        detail::read_some_rows_dynamic_algo_params p{&detail::access::get_impl(st)};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag), impl_->st.result<detail::read_some_rows_dynamic_algo_params>()};
-    }
+    capy::io_task<diagnostics, rows_view> read_some_rows(execution_state& st);
 
     /**
      * \brief Reads a batch of rows.
@@ -632,14 +535,10 @@ public:
         std::span<SpanElementType> output
     )
     {
-        detail::read_some_rows_algo_params p{
+        co_return co_await read_some_rows_impl(
             &detail::access::get_impl(st).get_interface(),
             detail::access::get_impl(st).make_output_ref(output)
-        };
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag), impl_->st.result<detail::read_some_rows_algo_params>()};
+        );
     }
 
     /**
@@ -664,11 +563,7 @@ public:
     template <BOOST_MYSQL_EXECUTION_STATE_TYPE ExecutionStateType>
     capy::io_task<diagnostics> read_resultset_head(ExecutionStateType& st)
     {
-        detail::read_resultset_head_algo_params p{&detail::access::get_impl(st).get_interface()};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
+        co_return co_await read_resultset_head_impl(&detail::access::get_impl(st).get_interface());
     }
 
     /**
@@ -692,14 +587,7 @@ public:
      * \par Object lifetimes
      * `charset` will be copied as required, and does not need to be kept alive.
      */
-    capy::io_task<diagnostics> set_character_set(const character_set& charset)
-    {
-        detail::set_character_set_algo_params p{charset};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> set_character_set(const character_set& charset);
 
     /**
      * \brief Checks whether the server is alive.
@@ -712,14 +600,7 @@ public:
      * in a long-running query, the ping request won't be answered until the query is
      * finished.
      */
-    capy::io_task<diagnostics> ping()
-    {
-        detail::ping_algo_params p{};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> ping();
 
     /**
      * \brief Resets server-side session state, like variables and prepared statements.
@@ -755,14 +636,7 @@ public:
      * "SELECT @@global.character_set_client, @@global.character_set_results;"
      * \endcode
      */
-    capy::io_task<diagnostics> reset_connection()
-    {
-        detail::reset_connection_algo_params p{};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> reset_connection();
 
     /**
      * \brief Cleanly closes the connection to the server.
@@ -783,14 +657,7 @@ public:
      * perform a transport-layer close. This doesn't cause any resource leaks, but may
      * cause warnings to be written to the server logs.
      */
-    capy::io_task<diagnostics> close()
-    {
-        detail::close_connection_algo_params p{};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> close();
 
     /**
      * \brief Runs a set of pipelined requests.
@@ -813,18 +680,7 @@ public:
      * Successive stages will be marked as failed with the fatal error. The server may or may
      * not have processed such stages.
      */
-    capy::io_task<diagnostics> run_pipeline(
-        const pipeline_request& req,
-        std::vector<stage_response>& res
-    )
-    {
-        auto& req_impl = detail::access::get_impl(req);
-        detail::run_pipeline_algo_params p{req_impl.buffer_, req_impl.stages_, &res};
-        diagnostics diag;
-        auto ref = impl_->st.setup(diag, p);
-        auto [ec] = co_await impl_->eng.run(ref);
-        co_return {ec, std::move(diag)};
-    }
+    capy::io_task<diagnostics> run_pipeline(const pipeline_request& req, std::vector<stage_response>& res);
 };
 
 }  // namespace mysql
