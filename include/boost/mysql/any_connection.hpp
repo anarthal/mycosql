@@ -470,7 +470,7 @@ public:
         auto* results_ref = &detail::access::get_impl(result).get_interface();
 
         // Run the operation
-        return execute_impl(req, results_ref);
+        co_return co_await execute_impl(req, results_ref);
     }
 
     // TODO: hide this
@@ -485,9 +485,6 @@ public:
         auto [ec] = co_await impl_->eng.run(ref);
         co_return {ec, std::move(diag)};
     }
-    // {
-    //     impl_.execute(std::forward<ExecutionRequest>(req), result, err, diag);
-    // }
 
     //     /**
     //      * \brief Starts a SQL execution as a multi-function operation.
