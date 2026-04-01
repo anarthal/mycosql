@@ -36,6 +36,15 @@ public:
     static_buffer() = default;
     static_buffer(std::size_t sz) noexcept : size_(sz) { BOOST_ASSERT(sz <= size_); }
 
+    // Iterators
+    using iterator = std::uint8_t*;
+    using const_iterator = const std::uint8_t*;
+
+    iterator begin() noexcept { return buffer_.data(); }
+    iterator end() noexcept { return buffer_.data() + size_; }
+    const_iterator begin() const noexcept { return buffer_.data(); }
+    const_iterator end() const noexcept { return buffer_.data() + size_; }
+
     // Size and data
     std::size_t size() const noexcept { return size_; }
     const std::uint8_t* data() const noexcept { return buffer_.data(); }

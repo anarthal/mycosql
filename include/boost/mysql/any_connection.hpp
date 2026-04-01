@@ -148,8 +148,8 @@ class any_connection
     // TODO: reduce this
     struct impl_t
     {
-        detail::engine eng;
         detail::connection_state st;
+        detail::engine eng;
     };
 
     std::unique_ptr<impl_t> impl_;
@@ -158,7 +158,6 @@ class any_connection
     friend struct detail::access;
 #endif
 
-    BOOST_MYSQL_DECL
     static std::unique_ptr<detail::mysql_stream> create_variant_stream(
         capy::execution_context& ctx
         /*, asio::ssl::context* ctx*/
@@ -166,8 +165,8 @@ class any_connection
 
     any_connection(std::unique_ptr<detail::mysql_stream> stream, any_connection_params params)
         : impl_(new impl_t{
+              {params.initial_buffer_size, params.max_buffer_size, stream->supports_tls()},
               std::move(stream),
-              {params.initial_buffer_size, params.max_buffer_size, stream->supports_tls()}
     })
     {
     }
@@ -470,7 +469,7 @@ public:
         auto* results_ref = &detail::access::get_impl(result).get_interface();
 
         // Run the operation
-        co_return co_await execute_impl(req, results_ref);
+        co_return co_await execute_impl(req_ref, results_ref);
     }
 
     // TODO: hide this
@@ -893,7 +892,8 @@ public:
     //      * This function can report schema mismatches.
     //      */
     //     template <class SpanElementType, class... StaticRow>
-    //     std::size_t read_some_rows(static_execution_state<StaticRow...>& st, std::span<SpanElementType> output)
+    //     std::size_t read_some_rows(static_execution_state<StaticRow...>& st, std::span<SpanElementType>
+    //     output)
     //     {
     //         error_code err;
     //         diagnostics diag;
@@ -1513,9 +1513,5 @@ public:
 
 }  // namespace mysql
 }  // namespace boost
-
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/any_connection.ipp>
-#endif
 
 #endif
