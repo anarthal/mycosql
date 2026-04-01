@@ -6,3 +6,12 @@
 //
 
 #include <boost/mysql/any_connection.hpp>
+
+#include <boost/mysql/impl/internal/variant_stream.hpp>
+
+using namespace boost::mysql;
+
+std::unique_ptr<detail::mysql_stream> any_connection::create_variant_stream(capy::execution_context& ctx)
+{
+    return std::unique_ptr<detail::mysql_stream>{new detail::variant_stream(ctx)};
+}
