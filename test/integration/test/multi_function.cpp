@@ -6,17 +6,24 @@
 //
 
 #include <boost/mysql/client_errc.hpp>
+#include <boost/mysql/common_server_errc.hpp>
+#include <boost/mysql/execution_state.hpp>
 #include <boost/mysql/results.hpp>
 
-#include <boost/test/unit_test.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/core/lightweight_test.hpp>
 
-#include "test_common/network_result.hpp"
+#include "test_common/assert_range_equals.hpp"
+#include "test_common/create_diagnostics.hpp"
+#include "test_common/printing.hpp"
+#include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
 #include "test_integration/any_connection_fixture.hpp"
 #include "test_integration/connect_params_builder.hpp"
 
 using namespace boost::mysql::test;
 using namespace boost::mysql;
-using boost::test_tools::per_element;
+namespace capy = boost::capy;
 
 // Most of the multi-function API is covered in other sections
 // (e.g. multi-function with the static interface is covered in static_interface.cpp).
@@ -24,82 +31,91 @@ using boost::test_tools::per_element;
 
 namespace {
 
-BOOST_AUTO_TEST_SUITE(test_multi_function)
-
 // If we start a multi-function operation and we try to run any other operation, the latter fails without
 // undefined behavior
-BOOST_FIXTURE_TEST_CASE(status_checks, any_connection_fixture)
+capy::task<> test_status_checks()
 {
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Start the operation
     execution_state st;
-    conn.async_start_execution("SELECT * FROM empty_table", st, as_netresult).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.start_execution("SELECT * FROM empty_table", st));
+    BOOST_TEST(st.should_read_rows());
 
     // If we try to start any other operation here, an error is issued
     results r;
-    conn.async_execute("SELECT 1", r, as_netresult).validate_error(client_errc::engaged_in_multi_function);
-    conn.async_prepare_statement("SELECT 1", as_netresult)
-        .validate_error(client_errc::engaged_in_multi_function);
-    conn.async_ping(as_netresult).validate_error(client_errc::engaged_in_multi_function);
+    validate_err(co_await conn.execute("SELECT 1", r), client_errc::engaged_in_multi_function);
+    validate_err(co_await conn.prepare_statement("SELECT 1"), client_errc::engaged_in_multi_function);
+    validate_err(co_await conn.ping(), client_errc::engaged_in_multi_function);
 
     // The error is non-fatal: once we finish with the multi-function operation,
     // we can keep using the connection
-    auto rv = conn.async_read_some_rows(st, as_netresult).get();
-    BOOST_TEST(rv == rows_view(), per_element());
-    conn.async_execute("SELECT 1", r, as_netresult).validate_no_error();
+    auto rv = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_TEST_RANGE_EQ(rv, rows_view());
+    validate_ok(co_await conn.execute("SELECT 1", r));
 }
 
 // We don't mess up with status in case of errors
-BOOST_FIXTURE_TEST_CASE(status_checks_errors, any_connection_fixture)
+capy::task<> test_status_checks_errors()
 {
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Start the operation, which finishes with an error
     execution_state st;
-    conn.async_start_execution("SELECT * FROM bad_table", st, as_netresult)
-        .validate_error(
-            common_server_errc::er_no_such_table,
-            "Table 'boost_mysql_integtests.bad_table' doesn't exist"
-        );
+    validate_err(
+        co_await conn.start_execution("SELECT * FROM bad_table", st),
+        common_server_errc::er_no_such_table,
+        create_server_diag("Table 'boost_mysql_integtests.bad_table' doesn't exist")
+    );
 
     // We can keep using the connection
     results r;
-    conn.async_execute("SELECT 1", r, as_netresult).validate_no_error();
+    validate_ok(co_await conn.execute("SELECT 1", r));
 }
 
 // connect works to reconnect the connection,
 // even if we're in the middle of a multi-function operation
-BOOST_FIXTURE_TEST_CASE(connect_during_multi_function, any_connection_fixture)
+capy::task<> test_connect_during_multi_function()
 {
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Start the operation, which finishes with an error
     execution_state st;
-    conn.async_start_execution("SELECT * FROM empty_table", st, as_netresult).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.start_execution("SELECT * FROM empty_table", st));
+    BOOST_TEST(st.should_read_rows());
 
     // We can keep use connect here, and we get a usable connection
-    conn.async_connect(connect_params_builder().disable_ssl().build(), as_netresult).validate_no_error();
-    conn.async_ping(as_netresult).validate_no_error();
+    validate_ok(co_await conn.connect(connect_params_builder().disable_ssl().build()));
+    validate_ok(co_await conn.ping());
 }
 
 // close can be called even if we're in the middle of a multi-function operation
-BOOST_FIXTURE_TEST_CASE(close_during_multi_function, any_connection_fixture)
+capy::task<> test_close_during_multi_function()
 {
     // Connect with TLS enabled
-    conn.async_connect(connect_params_builder().build(), as_netresult).validate_no_error();
+    any_connection conn{co_await capy::this_coro::executor};
+    validate_ok(co_await conn.connect(connect_params_builder().build()));
 
     // Start the operation, which finishes with an error
     execution_state st;
-    conn.async_start_execution("SELECT * FROM empty_table", st, as_netresult).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.start_execution("SELECT * FROM empty_table", st));
+    BOOST_TEST(st.should_read_rows());
 
     // We can use close here without errors
-    conn.async_close(as_netresult).validate_no_error();
+    validate_ok(co_await conn.close());
 }
 
-BOOST_AUTO_TEST_SUITE_END()
-
 }  // namespace
+
+int main()
+{
+    run_coro(test_status_checks());
+    run_coro(test_status_checks_errors());
+    run_coro(test_connect_during_multi_function());
+    run_coro(test_close_during_multi_function());
+
+    return boost::report_errors();
+}
