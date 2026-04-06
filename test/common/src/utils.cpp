@@ -26,7 +26,9 @@
 
 #include <boost/assert/source_location.hpp>
 #include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/io_result.hpp>
 #include <boost/capy/task.hpp>
+#include <boost/core/lightweight_test.hpp>
 #include <boost/corosio/io_context.hpp>
 
 #include <algorithm>
@@ -44,6 +46,7 @@
 #include "test_common/check_meta.hpp"
 #include "test_common/printing.hpp"
 #include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
 #include "test_common/validate_string_contains.hpp"
 
 using namespace boost::mysql;
@@ -180,6 +183,27 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const character_set& v)
     else
         return os << "character_set(\"" << v.name << "\", .next_char? = " << static_cast<bool>(v.next_char)
                   << ")";
+}
+
+//
+// validate_io_result.hpp
+//
+void boost::mysql::test::validate_err_impl(
+    error_code expected_ec,
+    const diagnostics& expected_diag,
+    error_code ec,
+    const diagnostics& diag,
+    source_location loc
+)
+{
+    if (!BOOST_TEST_EQ(ec, expected_ec) || !BOOST_TEST_EQ(diag, expected_diag))
+        std::cerr << "  Called from " << loc << std::endl;
+}
+
+void boost::mysql::test::validate_ok_impl(error_code ec, const diagnostics& diag, source_location loc)
+{
+    if (!BOOST_TEST_NOT(ec) || !BOOST_TEST_EQ(diag, diagnostics()))
+        std::cerr << "  Called from " << loc << std::endl;
 }
 
 //

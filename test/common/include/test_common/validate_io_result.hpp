@@ -13,28 +13,19 @@
 
 #include <boost/assert/source_location.hpp>
 #include <boost/capy/io_result.hpp>
-#include <boost/capy/io_task.hpp>
-#include <boost/capy/task.hpp>
-#include <boost/core/lightweight_test.hpp>
-
-#include <iostream>
 
 namespace boost::mysql::test {
 
-inline void validate_err_impl(
+void validate_err_impl(
     error_code expected_ec,
     const diagnostics& expected_diag,
     error_code ec,
     const diagnostics& diag,
     source_location loc = BOOST_CURRENT_LOCATION
-)
-{
-    if (!BOOST_TEST_EQ(ec, expected_ec) || !BOOST_TEST_EQ(diag, expected_diag))
-        std::cerr << "  Called from " << loc << std::endl;
-}
+);
 
 template <class... T>
-inline void validate_err(
+void validate_err(
     const capy::io_result<diagnostics, T...>& r,
     error_code expected_ec,
     const diagnostics& expected_diag = {},
@@ -44,15 +35,7 @@ inline void validate_err(
     validate_err_impl(expected_ec, expected_diag, r.ec, r.template get<1>(), loc);
 }
 
-inline void validate_ok_impl(
-    error_code ec,
-    const diagnostics& diag,
-    source_location loc = BOOST_CURRENT_LOCATION
-)
-{
-    if (!BOOST_TEST_NOT(ec) || !BOOST_TEST_EQ(diag, diagnostics()))
-        std::cerr << "  Called from " << loc << std::endl;
-}
+void validate_ok_impl(error_code ec, const diagnostics& diag, source_location loc = BOOST_CURRENT_LOCATION);
 
 inline void validate_ok(const capy::io_result<diagnostics>& r, source_location loc = BOOST_CURRENT_LOCATION)
 {
@@ -60,7 +43,7 @@ inline void validate_ok(const capy::io_result<diagnostics>& r, source_location l
 }
 
 template <class T>
-inline T validate_ok(capy::io_result<diagnostics, T>&& r, source_location loc = BOOST_CURRENT_LOCATION)
+T validate_ok(capy::io_result<diagnostics, T>&& r, source_location loc = BOOST_CURRENT_LOCATION)
 {
     validate_ok_impl(r.ec, r.template get<1>(), loc);
     return std::move(r.template get<2>());

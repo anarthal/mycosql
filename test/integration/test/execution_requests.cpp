@@ -36,7 +36,7 @@
 #include "test_common/printing.hpp"
 #include "test_common/run_coro.hpp"
 #include "test_common/validate_io_result.hpp"
-#include "test_integration/connect_params_builder.hpp"
+#include "test_integration/any_connection_fixture.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
@@ -45,14 +45,6 @@ namespace capy = boost::capy;
 // Cover all possible execution requests for execute() and async_execute()
 
 namespace {
-
-inline capy::task<void> checked_connect(
-    any_connection& conn,
-    boost::source_location loc = BOOST_CURRENT_LOCATION
-)
-{
-    validate_ok(co_await conn.connect(connect_params_builder().ssl(ssl_mode::disable).build()), loc);
-}
 
 capy::task<void> test_query()
 {

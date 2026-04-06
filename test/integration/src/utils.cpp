@@ -5,59 +5,31 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#include <boost/mysql/defaults.hpp>
-#include <boost/mysql/handshake_params.hpp>
+#include <boost/mysql/results.hpp>
 
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/io_context.hpp>
 #include <boost/assert/source_location.hpp>
 
-#include <exception>
-
-#include "test_common/ci_server.hpp"
-// #include "test_integration/any_connection_fixture.hpp"
+#include "test_common/validate_io_result.hpp"
+#include "test_integration/any_connection_fixture.hpp"
 #include "test_integration/connect_params_builder.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
+namespace capy = boost::capy;
 
-// //
-// // any_connection_fixture.hpp
-// //
-// static any_connection_params make_params(asio::ssl::context& ssl_ctx)
-// {
-//     any_connection_params res;
-//     res.ssl_context = &ssl_ctx;
-//     return res;
-// }
+//
+// any_connection_fixture.hpp
+//
+capy::task<void> boost::mysql::test::checked_connect(any_connection& conn, source_location loc)
+{
+    validate_ok(co_await conn.connect(connect_params_builder().ssl(ssl_mode::disable).build()), loc);
+}
 
-// any_connection_fixture::any_connection_fixture(any_connection_params params) : conn(ctx, params)
-// {
-//     conn.set_meta_mode(metadata_mode::full);
-// }
-
-// any_connection_fixture::any_connection_fixture(asio::ssl::context& ssl_ctx)
-//     : any_connection_fixture(make_params(ssl_ctx))
-// {
-// }
-
-// any_connection_fixture::~any_connection_fixture() { conn.async_close(as_netresult).validate_no_error(); }
-
-// void any_connection_fixture::connect(const connect_params& params, boost::source_location loc)
-// {
-//     conn.async_connect(params, as_netresult).validate_no_error(loc);
-// }
-
-// void any_connection_fixture::connect(boost::source_location loc)
-// {
-//     connect(connect_params_builder().ssl(ssl_mode::disable).build(), loc);
-// }
-
-// void any_connection_fixture::start_transaction(boost::source_location loc)
-// {
-//     results r;
-//     conn.async_execute("START TRANSACTION", r, as_netresult).validate_no_error(loc);
-// }
+capy::task<void> boost::mysql::test::checked_start_transaction(any_connection& conn, source_location loc)
+{
+    results r;
+    validate_ok(co_await conn.execute("START TRANSACTION", r), loc);
+}
 
 //
 // connect_params_builder.hpp

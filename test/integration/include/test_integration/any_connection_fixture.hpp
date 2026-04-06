@@ -9,33 +9,15 @@
 #define BOOST_MYSQL_TEST_INTEGRATION_INCLUDE_TEST_INTEGRATION_ANY_CONNECTION_FIXTURE_HPP
 
 #include <boost/mysql/any_connection.hpp>
-#include <boost/mysql/connect_params.hpp>
 
 #include <boost/assert/source_location.hpp>
+#include <boost/capy/task.hpp>
 
-#include "test_common/io_context_fixture.hpp"
-#include "test_common/source_location.hpp"
+namespace boost::mysql::test {
 
-namespace boost {
-namespace mysql {
-namespace test {
+capy::task<void> checked_connect(any_connection& conn, source_location loc = BOOST_CURRENT_LOCATION);
+capy::task<void> checked_start_transaction(any_connection& conn, source_location loc = BOOST_CURRENT_LOCATION);
 
-struct any_connection_fixture : io_context_fixture
-{
-    any_connection conn;
-
-    any_connection_fixture() : any_connection_fixture(any_connection_params{}) {}
-    any_connection_fixture(any_connection_params params);
-    any_connection_fixture(asio::ssl::context& ssl_ctx);
-    ~any_connection_fixture();
-
-    void connect(const connect_params& params, source_location loc = BOOST_MYSQL_CURRENT_LOCATION);
-    void connect(source_location loc = BOOST_MYSQL_CURRENT_LOCATION);
-    void start_transaction(source_location loc = BOOST_MYSQL_CURRENT_LOCATION);
-};
-
-}  // namespace test
-}  // namespace mysql
-}  // namespace boost
+}  // namespace boost::mysql::test
 
 #endif
