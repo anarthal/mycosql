@@ -16,14 +16,15 @@
 #include <boost/mysql/pipeline.hpp>
 
 #include <boost/mysql/detail/access.hpp>
-#include <boost/mysql/detail/connection_pool_fwd.hpp>
 
-#include <boost/asio/any_io_executor.hpp>
-#include <boost/asio/basic_waitable_timer.hpp>
-#include <boost/asio/cancel_after.hpp>
-#include <boost/asio/compose.hpp>
-#include <boost/asio/deferred.hpp>
-#include <boost/asio/error.hpp>
+#include <boost/capy/delay.hpp>
+#include <boost/capy/ex/async_event.hpp>
+#include <boost/capy/ex/execution_context.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/io_task.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/capy/timeout.hpp>
+#include <boost/corosio/timer.hpp>
 #include <boost/intrusive/list.hpp>
 #include <boost/intrusive/list_hook.hpp>
 
@@ -38,15 +39,17 @@ namespace boost {
 namespace mysql {
 namespace detail {
 
+struct connection_node;
+
 // State shared between connection tasks
-template <class ConnectionType, class ClockType>
+template <class Node>
 struct conn_shared_state
 {
     // The list of connections that are currently idle. Non-owning.
-    intrusive::list<basic_connection_node<ConnectionType, ClockType>> idle_list;
+    intrusive::list<Node> idle_list;
 
-    // Timer acting as a condition variable to wait for idle connections
-    asio::basic_waitable_timer<ClockType> idle_connections_cv;
+    // Condition variable to wait for idle connections
+    corosio::timer idle_connections_cv;  // TODO: this is not the best primitive
 
     // The number of pending connections (currently getting ready).
     // Required to compute how many connections we should create at any given point in time.
@@ -63,41 +66,31 @@ struct conn_shared_state
     // The number of running connections, to track when they exit
     std::size_t num_running_connections{0};
 
-    // Timer acting as a condition variable to wait for all connections to exit
-    asio::basic_waitable_timer<ClockType> conns_finished_cv;
-
-    conn_shared_state(asio::any_io_executor ex)
-        : idle_connections_cv(ex, (ClockType::time_point::max)()),
-          conns_finished_cv(std::move(ex), (ClockType::time_point::max)())
-    {
-    }
+    // Condition variable to wait for all connections to exit
+    capy::async_event conns_finished_cv;
 
     void on_connection_start() { ++num_running_connections; }
 
     void on_connection_finish()
     {
         if (--num_running_connections == 0u)
-            conns_finished_cv.expires_at((ClockType::time_point::min)());
+            conns_finished_cv.set();
+    }
+    explicit conn_shared_state(capy::execution_context& ctx)
+        : idle_connections_cv(ctx, (std::chrono::steady_clock::time_point::max)())
+    {
     }
 };
 
 // The templated type is never exposed to the user. We template
 // so tests can inject mocks.
-template <class ConnectionType, class ClockType>
-class basic_connection_node : public intrusive::list_base_hook<>,
-                              public sansio_connection_node<basic_connection_node<ConnectionType, ClockType>>
+class connection_node : public intrusive::list_base_hook<>, public sansio_connection_node<connection_node>
 {
-    using this_type = basic_connection_node<ConnectionType, ClockType>;
-    using timer_type = asio::basic_waitable_timer<ClockType>;
-
     // Not thread-safe
     const internal_pool_params* params_;
-    conn_shared_state<ConnectionType, ClockType>* shared_st_;
-    ConnectionType conn_;
-    timer_type timer_;
-    diagnostics connect_diag_;
-    timer_type collection_timer_;  // Notifications about collections. A separate timer makes potential race
-                                   // conditions not harmful
+    conn_shared_state<connection_node>* shared_st_;
+    any_connection conn_;
+    capy::async_event collection_ev_;  // Notifications about collections
     const pipeline_request* reset_pipeline_req_;
     std::vector<stage_response> reset_pipeline_res_;
 
@@ -105,7 +98,7 @@ class basic_connection_node : public intrusive::list_base_hook<>,
     std::atomic<collection_state> collection_state_{collection_state::none};
 
     // Hooks for sansio_connection_node
-    friend class sansio_connection_node<this_type>;
+    friend class sansio_connection_node<connection_node>;
     void entering_idle()
     {
         shared_st_->idle_list.push_back(*this);
@@ -115,140 +108,105 @@ class basic_connection_node : public intrusive::list_base_hook<>,
     void entering_pending() { ++shared_st_->num_pending_connections; }
     void exiting_pending() { --shared_st_->num_pending_connections; }
 
-    // Helpers
-    void propagate_connect_diag(error_code ec)
+    capy::io_task<diagnostics> run_with_timeout(
+        capy::io_task<diagnostics> task,
+        std::chrono::steady_clock::duration dur
+    )
     {
-        shared_st_->last_connect_diag = create_connect_diagnostics(ec, connect_diag_);
-    }
-
-    template <class Op, class Self>
-    void run_with_timeout(Op&& op, std::chrono::steady_clock::duration timeout, Self& self)
-    {
-        if (timeout.count() > 0)
+        if (dur.count() > 0)
         {
-            std::forward<Op>(op)(asio::cancel_after(timer_, timeout, std::move(self)));
+            co_return co_await capy::timeout(std::move(task), dur);
         }
         else
         {
-            std::forward<Op>(op)(std::move(self));
+            co_return co_await std::move(task);
         }
     }
 
-    struct connection_task_op
+public:
+    connection_node(
+        capy::execution_context& ctx,
+        internal_pool_params& params,
+        conn_shared_state<connection_node>& shared_st,
+        const pipeline_request* reset_pipeline_req
+    )
+        : params_(&params), shared_st_(&shared_st), conn_(ctx), reset_pipeline_req_(reset_pipeline_req)
     {
-        this_type& node_;
-        next_connection_action last_act_{next_connection_action::none};
+    }
 
-        connection_task_op(this_type& node) noexcept : node_(node) {}
+    // Not thread-safe
+    capy::io_task<> run()
+    {
+        // We've just started
+        shared_st_->on_connection_start();
 
-        template <class Self>
-        void operator()(Self& self)
+        // Invoke the sans-io algorithm
+        auto last_act_ = resume(error_code(), collection_state::none);
+
+        while (true)
         {
-            // Called when the op starts
-            node_.shared_st_->on_connection_start();
-            (*this)(self, error_code());
-        }
-
-        template <class Self>
-        void operator()(Self& self, error_code ec)
-        {
-            // A collection status may be generated by idle_wait actions
-            auto col_st = last_act_ == next_connection_action::idle_wait
-                              ? node_.collection_state_.exchange(collection_state::none)
-                              : collection_state::none;
-
-            // Connect actions should set the shared diagnostics, so these
-            // get reported to the user
-            if (last_act_ == next_connection_action::connect)
-                node_.propagate_connect_diag(ec);
-
-            // Invoke the sans-io algorithm
-            last_act_ = node_.resume(ec, col_st);
+            // Check for cancellations. TODO: this is error-prone
+            if ((co_await capy::this_coro::stop_token).stop_requested())
+            {
+                shared_st_->on_connection_finish();
+                co_return {};
+            }
 
             // Apply the next action
             switch (last_act_)
             {
             case next_connection_action::connect:
-                node_.run_with_timeout(
-                    node_.conn_
-                        .async_connect(node_.params_->connect_config, node_.connect_diag_, asio::deferred),
-                    node_.params_->connect_timeout,
-                    self
+            {
+                auto [ec, diag] = co_await run_with_timeout(
+                    conn_.connect(params_->connect_config),
+                    params_->connect_timeout
                 );
+                shared_st_->last_connect_diag = create_connect_diagnostics(ec, diag);
+                last_act_ = resume(ec, collection_state::none);
                 break;
+            }
             case next_connection_action::sleep_connect_failed:
-                node_.timer_.expires_after(node_.params_->retry_interval);
-                node_.timer_.async_wait(std::move(self));
+            {
+                auto [ec] = co_await capy::delay(params_->retry_interval);
+                last_act_ = resume(ec, collection_state::none);
                 break;
+            }
             case next_connection_action::ping:
-                node_.run_with_timeout(
-                    node_.conn_.async_ping(asio::deferred),
-                    node_.params_->ping_timeout,
-                    self
-                );
+            {
+                auto [ec, diag] = co_await run_with_timeout(conn_.ping(), params_->ping_timeout);
+                last_act_ = resume(ec, collection_state::none);
                 break;
+            }
             case next_connection_action::reset:
-                node_.run_with_timeout(
-                    node_.conn_.async_run_pipeline(
-                        *node_.reset_pipeline_req_,
-                        node_.reset_pipeline_res_,
-                        asio::deferred
-                    ),
-                    node_.params_->ping_timeout,
-                    self
+            {
+                auto [ec, diag] = co_await run_with_timeout(
+                    conn_.run_pipeline(*reset_pipeline_req_, reset_pipeline_res_),
+                    params_->ping_timeout
                 );
+                last_act_ = resume(ec, collection_state::none);
                 break;
+            }
             case next_connection_action::idle_wait:
-                node_.run_with_timeout(
-                    node_.collection_timer_.async_wait(asio::deferred),
-                    node_.params_->ping_interval,
-                    self
-                );
+            {
+                auto [ec] = params_->ping_interval.count() > 0
+                                ? co_await capy::timeout(collection_ev_.wait(), params_->ping_interval)
+                                : co_await collection_ev_.wait();
+                collection_ev_.clear();
+                last_act_ = resume(ec, collection_state_.exchange(collection_state::none));
                 break;
+            }
             case next_connection_action::none:
-                node_.shared_st_->on_connection_finish();
-                self.complete(error_code());
-                break;
+            {
+                shared_st_->on_connection_finish();
+                co_return {};
+            }
             default: BOOST_ASSERT(false);  // LCOV_EXCL_LINE
             }
         }
-    };
-
-public:
-    basic_connection_node(
-        internal_pool_params& params,
-        boost::asio::any_io_executor pool_ex,
-        boost::asio::any_io_executor conn_ex,
-        conn_shared_state<ConnectionType, ClockType>& shared_st,
-        const pipeline_request* reset_pipeline_req
-    )
-        : params_(&params),
-          shared_st_(&shared_st),
-          conn_(std::move(conn_ex), params.make_ctor_params()),
-          timer_(pool_ex),
-          collection_timer_(pool_ex, (std::chrono::steady_clock::time_point::max)()),
-          reset_pipeline_req_(reset_pipeline_req)
-    {
     }
 
     // Not thread-safe
-    void cancel()
-    {
-        sansio_connection_node<this_type>::cancel();
-        timer_.cancel();
-        collection_timer_.cancel();
-    }
-
-    // Not thread-safe
-    template <class CompletionToken>
-    auto async_run(CompletionToken&& token)
-        -> decltype(asio::async_compose<CompletionToken, void(error_code)>(connection_task_op{*this}, token))
-    {
-        return asio::async_compose<CompletionToken, void(error_code)>(connection_task_op{*this}, token);
-    }
-
-    // Not thread-safe
-    void notify_collectable() { collection_timer_.cancel(); }
+    void notify_collectable() { collection_ev_.set(); }
 
     // Thread-safe
     void mark_as_collectable(bool should_reset) noexcept
@@ -259,7 +217,7 @@ public:
     }
 
     // Getter, used by pooled_connection
-    ConnectionType& connection() noexcept { return conn_; }
+    any_connection& connection() noexcept { return conn_; }
 
     // Exposed for testing
     collection_state get_collection_state() const noexcept { return collection_state_; }

@@ -33,6 +33,7 @@ add_library(boost_mycosql
     src/server_error_to_string.cpp
     src/static_execution_state_impl.cpp
     src/static_results_impl.cpp
+    src/connection_pool.cpp
 )
 add_library(Boost::mycosql ALIAS boost_mycosql)
 

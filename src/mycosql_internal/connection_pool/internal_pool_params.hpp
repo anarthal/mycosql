@@ -15,6 +15,7 @@
 #include <boost/mysql/ssl_mode.hpp>
 
 #include <boost/asio/ssl/context.hpp>
+#include <boost/corosio/tls_context.hpp>
 #include <boost/optional/optional.hpp>
 #include <boost/throw_exception.hpp>
 
@@ -31,7 +32,7 @@ namespace detail {
 struct internal_pool_params
 {
     connect_params connect_config;
-    optional<asio::ssl::context> ssl_ctx;
+    corosio::tls_context tls_ctx;
     std::size_t initial_buffer_size;
     std::size_t initial_size;
     std::size_t max_size;
@@ -39,14 +40,10 @@ struct internal_pool_params
     std::chrono::steady_clock::duration ping_timeout;
     std::chrono::steady_clock::duration retry_interval;
     std::chrono::steady_clock::duration ping_interval;
-    bool thread_safe;
 
-    any_connection_params make_ctor_params() noexcept
+    any_connection_params make_ctor_params()
     {
-        any_connection_params res;
-        res.ssl_context = ssl_ctx.get_ptr();
-        res.initial_buffer_size = initial_buffer_size;
-        return res;
+        return {.tls_ctx = tls_ctx, .initial_buffer_size = initial_buffer_size};
     }
 };
 
@@ -86,7 +83,7 @@ inline internal_pool_params make_internal_pool_params(pool_params&& params)
 
     return {
         std::move(connect_prms),
-        std::move(params.ssl_ctx),
+        std::move(params.tls_ctx),
         params.initial_buffer_size,
         params.initial_size,
         params.max_size,
@@ -94,7 +91,6 @@ inline internal_pool_params make_internal_pool_params(pool_params&& params)
         params.ping_timeout,
         params.retry_interval,
         params.ping_interval,
-        params.thread_safe,
     };
 }
 
