@@ -196,7 +196,9 @@ void boost::mysql::test::validate_err_impl(
     source_location loc
 )
 {
-    if (!BOOST_TEST_EQ(ec, expected_ec) || !BOOST_TEST_EQ(diag, expected_diag))
+    bool ok = BOOST_TEST_EQ(ec, expected_ec);
+    ok &= BOOST_TEST_EQ(diag, expected_diag);
+    if (!ok)
         std::cerr << "  Called from " << loc << std::endl;
 }
 

@@ -8,7 +8,10 @@
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
 
+#include <boost/assert/source_location.hpp>
 #include <boost/core/lightweight_test.hpp>
+
+#include <iostream>
 
 #include "test_integration/metadata_validator.hpp"
 
@@ -40,17 +43,20 @@ static bool contains(
     return std::find(flagvec.begin(), flagvec.end(), flag) != flagvec.end();
 }
 
-void meta_validator::validate(const boost::mysql::metadata& value) const
+void meta_validator::validate(const boost::mysql::metadata& value, boost::source_location loc) const
 {
     // Fixed fields
-    BOOST_TEST_EQ(value.database(), "boost_mysql_integtests");
-    BOOST_TEST_EQ(value.table(), table_);
-    BOOST_TEST_EQ(value.original_table(), org_table_);
-    BOOST_TEST_EQ(value.column_name(), field_);
-    BOOST_TEST_EQ(value.original_column_name(), org_field_);
-    BOOST_TEST_EQ(value.column_length(), 0u);
-    BOOST_TEST_EQ(value.type(), type_);
-    BOOST_TEST_EQ(value.decimals(), decimals_);
+    bool ok = true;
+    ok &= BOOST_TEST_EQ(value.database(), "boost_mysql_integtests");
+    ok &= BOOST_TEST_EQ(value.table(), table_);
+    ok &= BOOST_TEST_EQ(value.original_table(), org_table_);
+    ok &= BOOST_TEST_EQ(value.column_name(), field_);
+    ok &= BOOST_TEST_EQ(value.original_column_name(), org_field_);
+    ok &= BOOST_TEST_GT(value.column_length(), 0u);
+    ok &= BOOST_TEST_EQ(value.type(), type_);
+    ok &= BOOST_TEST_EQ(value.decimals(), decimals_);
+    if (!ok)
+        std::cerr << "  Called from " << loc << std::endl;
 
     // Flags
     std::vector<flag_entry> all_flags(std::begin(flag_names), std::end(flag_names));
@@ -63,7 +69,7 @@ void meta_validator::validate(const boost::mysql::metadata& value) const
         BOOST_TEST(it != all_flags.end());                   // no repeated flag
         BOOST_TEST_NOT(contains(true_flag, ignore_flags_));  // ignore flags cannot be set to true
         if (!BOOST_TEST((value.*true_flag)()))
-            std::cerr << "  Offending flag is " << it->name << std::endl;
+            std::cerr << "  Offending flag is " << it->name << ", called from " << loc << std::endl;
         all_flags.erase(it);
     }
 
@@ -72,14 +78,15 @@ void meta_validator::validate(const boost::mysql::metadata& value) const
         if (!contains(entry.getter, ignore_flags_))
         {
             if (!BOOST_TEST_NOT((value.*entry.getter)()))
-                std::cerr << "  Offending flag is " << entry.name << std::endl;
+                std::cerr << "  Offending flag is " << entry.name << ", called from " << loc << std::endl;
         }
     }
 }
 
 void boost::mysql::test::validate_meta(
     const metadata_collection_view& actual,
-    const std::vector<meta_validator>& expected
+    const std::vector<meta_validator>& expected,
+    boost::source_location loc
 )
 {
     BOOST_TEST_ALL_WITH(
@@ -87,18 +94,23 @@ void boost::mysql::test::validate_meta(
         actual.end(),
         expected.begin(),
         expected.end(),
-        [](const metadata& m, const meta_validator& v) {
-            v.validate(m);
+        [loc](const metadata& m, const meta_validator& v) {
+            v.validate(m, loc);
             return true;
         }
     );
 }
 
-void boost::mysql::test::validate_2fields_meta(metadata_collection_view fields, std::string_view table)
+void boost::mysql::test::validate_2fields_meta(
+    metadata_collection_view fields,
+    std::string_view table,
+    boost::source_location loc
+)
 {
     validate_meta(
         fields,
         {meta_validator(std::string(table), "id", column_type::int_),
-         meta_validator(std::string(table), "field_varchar", column_type::varchar)}
+         meta_validator(std::string(table), "field_varchar", column_type::varchar)},
+        loc
     );
 }
