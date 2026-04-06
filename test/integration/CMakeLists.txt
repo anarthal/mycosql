@@ -27,6 +27,12 @@ endfunction()
 make_test(execution_requests)
 make_test(crud)
 make_test(prepared_statements)
+make_test(stored_procedures)
+make_test(multi_queries)
+make_test(character_set_tracking)
+make_test(connection_id)
+make_test(pipeline)
+make_test(static_interface)
 
 # add_executable(
 #     boost_mysql_integrationtests
@@ -34,15 +40,10 @@ make_test(prepared_statements)
 #     # Actual tests
 #     test/spotchecks.cpp
 #     test/handshake.cpp
-#     test/stored_procedures.cpp
-#     test/multi_queries.cpp
 #     test/static_interface.cpp
 #     test/multi_function.cpp
 #     test/reconnect.cpp
 #     test/any_connection.cpp
-#     test/character_set_tracking.cpp
-#     test/connection_id.cpp
-#     test/pipeline.cpp
 #     test/connection_pool.cpp
 #     test/db_specific.cpp
 #     test/database_types.cpp
