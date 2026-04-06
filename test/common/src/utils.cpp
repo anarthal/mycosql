@@ -244,17 +244,18 @@ void boost::mysql::test::check_meta(
 // validate_string_contains.hpp
 //
 void boost::mysql::test::validate_string_contains(
-    std::string value,
+    std::string_view value,
     const std::vector<std::string>& to_check,
     boost::source_location loc
 )
 {
-    std::transform(value.begin(), value.end(), value.begin(), [](char c) {
+    std::string lower(value);
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](char c) {
         return static_cast<char>(tolower(c));
     });
     for (const auto& elm : to_check)
     {
-        if (!BOOST_TEST(value.find(elm) != std::string::npos))
+        if (!BOOST_TEST(lower.find(elm) != std::string::npos))
         {
             std::cerr << "   Substring '" << elm << "' not found in '" << value << "'\n"
                       << "   Called from " << loc << "\n";

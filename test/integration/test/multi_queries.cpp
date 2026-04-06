@@ -126,7 +126,7 @@ capy::task<void> test_error_not_enabled()
     results result;
     auto [ec, diag] = co_await conn.execute("SELECT 1; SELECT 2", result);
     BOOST_TEST_EQ(ec, error_code(common_server_errc::er_parse_error));
-    validate_string_contains(std::string(diag.server_message()), {"you have an error in your sql syntax"});
+    validate_string_contains(diag.server_message(), {"you have an error in your sql syntax"});
 }
 
 }  // namespace

@@ -10,7 +10,7 @@
 
 #include <boost/assert/source_location.hpp>
 
-#include <string>
+#include <string_view>
 #include <vector>
 
 namespace boost {
@@ -18,7 +18,7 @@ namespace mysql {
 namespace test {
 
 void validate_string_contains(
-    std::string value,
+    std::string_view value,
     const std::vector<std::string>& to_check,
     boost::source_location loc = BOOST_CURRENT_LOCATION
 );
