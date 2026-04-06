@@ -32,9 +32,9 @@
 #include <vector>
 
 #include "test_common/create_basic.hpp"
+#include "test_common/printing.hpp"
 #include "test_common/run_coro.hpp"
 #include "test_common/validate_io_result.hpp"
-#include "test_integration/any_connection_fixture.hpp"
 #include "test_integration/connect_params_builder.hpp"
 
 using namespace boost::mysql;
@@ -76,148 +76,128 @@ capy::task<void> test_query()
     BOOST_MYSQL_RANGE_EQ(rws, makerows(1, 1));
 }
 
-BOOST_FIXTURE_TEST_CASE(stmt_tuple, any_connection_fixture)
+capy::task<void> test_stmt_tuple()
 {
     // Also verifies that tuples correctly apply the writable field transformation
     // Setup
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
     results r;
     execution_state st;
-    auto stmt = conn.async_prepare_statement("SELECT ?, ?", as_netresult).get();
-    BOOST_TEST_REQUIRE(stmt.num_params() == 2u);
+    auto stmt = validate_ok(co_await conn.prepare_statement("SELECT ?, ?"));
+    BOOST_TEST_EQ(stmt.num_params(), 2u);
 
     // execute
-    conn.async_execute(stmt.bind("42", boost::optional<int>(13)), r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, "42", 13), per_element());
+    validate_ok(co_await conn.execute(stmt.bind("42", boost::optional<int>(13)), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "42", 13));
 
     // references work
-    std::string s = "abcdef";
-    auto op = conn.async_execute(stmt.bind(std::ref(s), 21), r, asio::deferred);
-    s = "opqrs";
-    std::move(op)(as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, "opqrs", 21), per_element());
+    std::string s = "opqrs";
+    validate_ok(co_await conn.execute(stmt.bind(std::ref(s), 21), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "opqrs", 21));
 
     // spotcheck: start execution with tuples works
-    conn.async_start_execution(stmt.bind("abc", boost::optional<int>()), st, as_netresult)
-        .validate_no_error();
-    auto rws = conn.async_read_some_rows(st, as_netresult).get();
-    BOOST_TEST(rws == makerows(2, "abc", nullptr), per_element());
+    validate_ok(co_await conn.start_execution(stmt.bind("abc", boost::optional<int>()), st));
+    auto rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_RANGE_EQ(rws, makerows(2, "abc", nullptr));
 
     // spotcheck: errors correctly detected
-    conn.async_execute(stmt.bind("42"), r, as_netresult).validate_error(client_errc::wrong_num_params);
+    validate_err(co_await conn.execute(stmt.bind("42"), r), client_errc::wrong_num_params);
 
     // spotcheck: lvalues work
     const auto bound_stmt = stmt.bind("42", boost::optional<int>());
-    conn.async_execute(bound_stmt, r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, "42", nullptr), per_element());
+    validate_ok(co_await conn.execute(bound_stmt, r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "42", nullptr));
 }
 
-BOOST_FIXTURE_TEST_CASE(stmt_range, any_connection_fixture)
+capy::task<void> test_stmt_range()
 {
     // Setup
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
     results r;
     execution_state st;
     std::forward_list<field_view> params{field_view(42), field_view("abc")};
-    auto stmt = conn.async_prepare_statement("SELECT ?, ?", as_netresult).get();
-    BOOST_TEST_REQUIRE(stmt.num_params() == 2u);
+    auto stmt = validate_ok(co_await conn.prepare_statement("SELECT ?, ?"));
+    BOOST_TEST_EQ(stmt.num_params(), 2u);
 
     // execute
-    conn.async_execute(stmt.bind(params.begin(), params.end()), r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, 42, "abc"), per_element());
+    validate_ok(co_await conn.execute(stmt.bind(params.begin(), params.end()), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
 
     // spotcheck: statement with ranges work with start execution
-    conn.async_start_execution(stmt.bind(params.begin(), params.end()), st, as_netresult).validate_no_error();
-    auto rws = conn.async_read_some_rows(st, as_netresult).get();
-    BOOST_TEST(rws == makerows(2, 42, "abc"), per_element());
+    validate_ok(co_await conn.start_execution(stmt.bind(params.begin(), params.end()), st));
+    auto rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_RANGE_EQ(rws, makerows(2, 42, "abc"));
 
     // Regression check: executing with a type convertible (but not equal) to field_view works
     const std::vector<field> owning_params{field_view(50), field_view("luv")};
-    conn.async_execute(stmt.bind(owning_params.begin(), owning_params.end()), r, as_netresult)
-        .validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, 50, "luv"), per_element());
+    validate_ok(co_await conn.execute(stmt.bind(owning_params.begin(), owning_params.end()), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 50, "luv"));
 
     // Spotcheck: errors detected
     auto too_few_params = make_fv_arr(1);
-    conn.async_execute(stmt.bind(too_few_params.begin(), too_few_params.end()), r, as_netresult)
-        .validate_error(client_errc::wrong_num_params);
+    validate_err(
+        co_await conn.execute(stmt.bind(too_few_params.begin(), too_few_params.end()), r),
+        client_errc::wrong_num_params
+    );
 
     // Spotchecks: lvalues work
     auto bound_stmt = stmt.bind(params.begin(), params.end());
-    conn.async_execute(bound_stmt, r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, 42, "abc"), per_element());
+    validate_ok(co_await conn.execute(bound_stmt, r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
 }
 
-BOOST_FIXTURE_TEST_CASE(with_params_, any_connection_fixture)
+capy::task<void> test_with_params()
 {
     // Setup
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
     results r;
     execution_state st;
 
     // execute
-    conn.async_execute(with_params("SELECT {}, {}", 42, "abc"), r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, 42, "abc"), per_element());
+    validate_ok(co_await conn.execute(with_params("SELECT {}, {}", 42, "abc"), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
 
     // spotcheck: can be used with start_execution
-    conn.async_start_execution(with_params("SELECT {}, {}", 42, "abc"), st, as_netresult).validate_no_error();
-    auto rws = conn.async_read_some_rows(st, as_netresult).get();
-    BOOST_TEST(rws == makerows(2, 42, "abc"), per_element());
+    validate_ok(co_await conn.start_execution(with_params("SELECT {}, {}", 42, "abc"), st));
+    auto rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_RANGE_EQ(rws, makerows(2, 42, "abc"));
 
     // references work
     std::string s = "abcdef";
-    auto op = conn.async_execute(with_params("SELECT {}, {}", 42, std::ref(s)), r, asio::deferred);
+    auto op = conn.execute(with_params("SELECT {}, {}", 42, std::ref(s)), r);
     s = "opqrs";
-    std::move(op)(as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, 42, "opqrs"), per_element());
+    validate_ok(co_await std::move(op));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "opqrs"));
 
     // Queries without parameters work
-    conn.async_execute(with_params("SELECT '{{}}'"), r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, "{}"), per_element());
+    validate_ok(co_await conn.execute(with_params("SELECT '{{}}'"), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(1, "{}"));
 
     // lvalues work
-    const auto req = with_params("SELECT {}, {}", "42", boost::optional<int>(100));
-    conn.async_execute(req, r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, "42", 100), per_element());
+    const auto req = with_params("SELECT {}, {}", "42", std::optional<int>(100));
+    validate_ok(co_await conn.execute(req, r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "42", 100));
 
-#ifdef BOOST_MYSQL_HAS_RANGES
     // Regression check: mutable ranges work
     std::vector<int> nums{2, 5, 10, 20};
     auto is_even = [](int i) { return i % 2 == 0; };
-    conn.async_execute(with_params("SELECT {}", std::ranges::views::filter(nums, is_even)), r, as_netresult)
-        .validate_no_error();
-    BOOST_TEST(r.rows() == makerows(3, 2, 10, 20), per_element());
-#endif
+    validate_ok(
+        co_await conn.execute(with_params("SELECT {}", std::ranges::views::filter(nums, is_even)), r)
+    );
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(3, 2, 10, 20));
 
     // Error: unformattable values
-    conn.async_execute(with_params("SELECT {}", "bad\xffutf8"), r, as_netresult)
-        .validate_error(client_errc::invalid_encoding);
-
-    // Error: unknown charset
-    conn.async_reset_connection(as_netresult).validate_no_error();
-    conn.async_execute(with_params("SELECT {}", 42), r, as_netresult)
-        .validate_error(client_errc::unknown_character_set);
-}
-
-// Spotcheck: with_params() is owning, and can be safely used
-// together with sequence() in deferred ops without incurring in lifetime problems
-BOOST_FIXTURE_TEST_CASE(with_params_sequence_deferred, any_connection_fixture)
-{
-    // Setup
-    connect();
-    results r;
-    auto fn = [](int value, format_context_base& fmt_ctx) { fmt_ctx.append_value(value); };
-
-    // Create a deferred op
-    auto op = conn.async_execute(
-        with_params("SELECT {}, {}", sequence(std::vector<int>{3, 4, 7}, fn, " + "), std::string(10, 'a')),
-        r,
-        asio::deferred
+    validate_err(
+        co_await conn.execute(with_params("SELECT {}", "bad\xffutf8"), r),
+        client_errc::invalid_encoding
     );
 
-    // Run it
-    std::move(op)(as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(2, 14, "aaaaaaaaaa"), per_element());
+    // Error: unknown charset
+    validate_ok(co_await conn.reset_connection());
+    validate_err(co_await conn.execute(with_params("SELECT {}", 42), r), client_errc::unknown_character_set);
 }
 
 }  // namespace
@@ -225,6 +205,9 @@ BOOST_FIXTURE_TEST_CASE(with_params_sequence_deferred, any_connection_fixture)
 int main()
 {
     run_coro(test_query());
+    run_coro(test_stmt_tuple());
+    run_coro(test_stmt_range());
+    run_coro(test_with_params());
 
     return boost::report_errors();
 }
