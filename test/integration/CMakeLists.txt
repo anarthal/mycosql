@@ -24,30 +24,27 @@ function(make_test cpp_name)
     add_test(NAME ${target_name} COMMAND ${target_name})
 endfunction()
 
+# make_test(spotchecks)
 make_test(execution_requests)
 make_test(crud)
+make_test(handshake)
 make_test(prepared_statements)
 make_test(stored_procedures)
 make_test(multi_queries)
+make_test(static_interface)
+# make_test(multi_function)
+# make_test(reconnect)
+# make_test(any_connection)
 make_test(character_set_tracking)
 make_test(connection_id)
 make_test(pipeline)
-make_test(static_interface)
+# make_test(connection_pool)
 make_test(db_specific)
+# make_test(database_types)
 
 # add_executable(
 #     boost_mysql_integrationtests
 
-#     # Actual tests
-#     test/spotchecks.cpp
-#     test/handshake.cpp
-#     test/static_interface.cpp
-#     test/multi_function.cpp
-#     test/reconnect.cpp
-#     test/any_connection.cpp
-#     test/connection_pool.cpp
-#     test/db_specific.cpp
-#     test/database_types.cpp
 
 #     # Snippets
 #     test/snippets/tutorials.cpp

@@ -204,8 +204,10 @@ void boost::mysql::test::validate_err_impl(
 
 void boost::mysql::test::validate_ok_impl(error_code ec, const diagnostics& diag, source_location loc)
 {
+    // BOOST_TEST_NOT doesn't print its argument.
+    // Checking against error_code() doesn't work, because we have a mixture of std and boost codes
     if (!BOOST_TEST_NOT(ec) || !BOOST_TEST_EQ(diag, diagnostics()))
-        std::cerr << "  Called from " << loc << std::endl;
+        std::cerr << "  Error was: " << ec.what() << "\n  Called from " << loc << std::endl;
 }
 
 //

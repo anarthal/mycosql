@@ -13,13 +13,11 @@
 #include <boost/mysql/results.hpp>
 #include <boost/mysql/ssl_mode.hpp>
 
-#include <boost/asio/ssl/context.hpp>
-#include <boost/asio/ssl/host_name_verification.hpp>
-#include <boost/asio/ssl/verify_mode.hpp>
 #include <boost/assert/source_location.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/task.hpp>
 #include <boost/core/lightweight_test.hpp>
+#include <boost/corosio/tls_context.hpp>
 
 #include <iostream>
 #include <string>
@@ -32,15 +30,14 @@
 #include "test_common/run_coro.hpp"
 #include "test_common/validate_io_result.hpp"
 #include "test_common/validate_string_contains.hpp"
-#include "test_integration/any_connection_fixture.hpp"
 #include "test_integration/connect_params_builder.hpp"
 #include "test_integration/server_ca.hpp"
 #include "test_integration/server_features.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
-namespace asio = boost::asio;
 namespace capy = boost::capy;
+namespace corosio = boost::corosio;
 
 namespace {
 
@@ -338,71 +335,67 @@ capy::task<void> test_csha2_bad_db_cache_hit()
     );
 }
 
-// TODO
-// // SSL certificate validation
-// // This also tests that we can pass a custom ssl::context to connections
-// BOOST_AUTO_TEST_SUITE(ssl_certificate_validation)
+// SSL certificate validation
+// This also tests that we can pass a custom TLS context to connections
+capy::task<void> test_tls_certificate_valid()
+{
+    // Setup
+    corosio::tls_context tls_ctx;
+    BOOST_TEST_NOT(tls_ctx.set_verify_mode(corosio::tls_verify_mode::require_peer));
+    BOOST_TEST_NOT(tls_ctx.add_certificate_authority(CA_PEM));
+    any_connection conn{co_await capy::this_coro::executor, {.tls_ctx = tls_ctx}};
 
-// BOOST_AUTO_TEST_CASE(certificate_valid)
-// {
-//     // Setup
-//     asio::ssl::context ssl_ctx(asio::ssl::context::tls_client);
-//     ssl_ctx.set_verify_mode(boost::asio::ssl::verify_peer);
-//     ssl_ctx.add_certificate_authority(boost::asio::buffer(CA_PEM));
-//     any_connection_fixture fix(ssl_ctx);
+    // Connect works
+    validate_ok(co_await conn.connect(connect_params_builder().ssl(ssl_mode::require).build()));
+    co_await check_ssl(conn, true);
+}
 
-//     // Connect works
-//     fix.conn.async_connect(connect_params_builder().ssl(ssl_mode::require).build(), as_netresult)
-//         .validate_no_error();
-//     check_ssl(fix.conn, true);
-// }
+capy::task<void> test_tls_certificate_invalid()
+{
+    // Setup
+    corosio::tls_context tls_ctx;
+    BOOST_TEST_NOT(tls_ctx.set_verify_mode(corosio::tls_verify_mode::require_peer));
+    any_connection conn{co_await capy::this_coro::executor, {.tls_ctx = tls_ctx}};
 
-// BOOST_AUTO_TEST_CASE(certificate_invalid)
-// {
-//     // Setup
-//     asio::ssl::context ssl_ctx(asio::ssl::context::tls_client);
-//     ssl_ctx.set_verify_mode(boost::asio::ssl::verify_peer);
-//     any_connection_fixture fix(ssl_ctx);
+    // Connect fails
+    // TODO: change after https://github.com/cppalliance/corosio/issues/223
+    auto [ec, diag] = co_await conn.connect(connect_params_builder().ssl(ssl_mode::require).build());
+    BOOST_TEST(ec);
+    // if (!BOOST_TEST_NE(ec.message().find("certificate verify failed"), std::string::npos))
+    //     std::cerr << "  Error was: " << ec << ": " << ec.message() << std::endl;
+}
 
-//     // Connect fails
-//     auto err = fix.conn.async_connect(connect_params_builder().ssl(ssl_mode::require).build(),
-//     as_netresult)
-//                    .run()
-//                    .err;
-//     BOOST_TEST(err.message().find("certificate verify failed") != std::string::npos);
-// }
+// TODO: this should be performed by the library
+capy::task<void> test_tls_hostname_verification_success()
+{
+    // Setup
+    corosio::tls_context tls_ctx;
+    BOOST_TEST_NOT(tls_ctx.set_verify_mode(corosio::tls_verify_mode::peer));
+    BOOST_TEST_NOT(tls_ctx.add_certificate_authority(CA_PEM));
+    tls_ctx.set_hostname("mysql");
+    any_connection conn{co_await capy::this_coro::executor, {.tls_ctx = tls_ctx}};
 
-// BOOST_AUTO_TEST_CASE(custom_certificate_verification_success)
-// {
-//     // Setup
-//     asio::ssl::context ssl_ctx(asio::ssl::context::tls_client);
-//     ssl_ctx.set_verify_mode(boost::asio::ssl::verify_peer);
-//     ssl_ctx.add_certificate_authority(boost::asio::buffer(CA_PEM));
-//     ssl_ctx.set_verify_callback(boost::asio::ssl::host_name_verification("mysql"));
-//     any_connection_fixture fix(ssl_ctx);
+    // Connect succeeds
+    validate_ok(co_await conn.connect(connect_params_builder().ssl(ssl_mode::require).build()));
+    co_await check_ssl(conn, true);
+}
 
-//     // Connect succeeds
-//     fix.conn.async_connect(connect_params_builder().ssl(ssl_mode::require).build(), as_netresult)
-//         .validate_no_error();
-//     check_ssl(fix.conn, true);
-// }
+capy::task<void> test_tls_hostname_verification_error()
+{
+    // Setup
+    corosio::tls_context tls_ctx;
+    BOOST_TEST_NOT(tls_ctx.set_verify_mode(corosio::tls_verify_mode::peer));
+    BOOST_TEST_NOT(tls_ctx.add_certificate_authority(CA_PEM));
+    tls_ctx.set_hostname("host.name");
+    any_connection conn{co_await capy::this_coro::executor, {.tls_ctx = tls_ctx}};
 
-// BOOST_AUTO_TEST_CASE(custom_certificate_verification_error)
-// {
-//     // Setup
-//     asio::ssl::context ssl_ctx(asio::ssl::context::tls_client);
-//     ssl_ctx.set_verify_mode(boost::asio::ssl::verify_peer);
-//     ssl_ctx.add_certificate_authority(boost::asio::buffer(CA_PEM));
-//     ssl_ctx.set_verify_callback(boost::asio::ssl::host_name_verification("host.name"));
-//     any_connection_fixture fix(ssl_ctx);
+    // Connect fails
+    auto [ec, diag] = co_await conn.connect(connect_params_builder().ssl(ssl_mode::require).build());
+    BOOST_TEST(ec);
 
-//     // Connect fails
-//     auto err = fix.conn.async_connect(connect_params_builder().ssl(ssl_mode::require).build(),
-//     as_netresult)
-//                    .run()
-//                    .err;
-//     BOOST_TEST(err.message().find("certificate verify failed") != std::string::npos);
-// }
+    // TODO: fix when https://github.com/cppalliance/corosio/issues/223 gets fixed
+    // BOOST_TEST(ec.message().find("certificate verify failed") != std::string::npos);
+}
 
 // SSL mode
 // All our CI servers support SSL, so enable should behave like required
@@ -508,11 +501,11 @@ int main()
         std::cerr << "Skipping caching_sha2_password tests (not supported)" << std::endl;
     }
 
-    // // SSL certificate validation
-    // run_coro(test_ssl_certificate_valid());
-    // run_coro(test_ssl_certificate_invalid());
-    // run_coro(test_ssl_custom_verification_success());
-    // run_coro(test_ssl_custom_verification_error());
+    // TLS certificate validation
+    run_coro(test_tls_certificate_valid());
+    run_coro(test_tls_certificate_invalid());
+    run_coro(test_tls_hostname_verification_success());
+    run_coro(test_tls_hostname_verification_error());
 
     // SSL mode
     run_coro(test_ssl_mode_enable());
