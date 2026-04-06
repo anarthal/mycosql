@@ -33,6 +33,7 @@ make_test(character_set_tracking)
 make_test(connection_id)
 make_test(pipeline)
 make_test(static_interface)
+make_test(db_specific)
 
 # add_executable(
 #     boost_mysql_integrationtests
