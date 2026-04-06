@@ -78,10 +78,11 @@ void any_connection::set_meta_mode(metadata_mode v) noexcept { impl_->st.data().
 
 boost::optional<std::uint32_t> any_connection::connection_id() const noexcept
 {
-    auto id = impl_->st.data().connection_id;
-    if (id == 0)
+    const auto& data = impl_->st.data();
+    if (data.status == detail::connection_status::not_connected)
         return {};
-    return id;
+    else
+        return data.connection_id;
 }
 
 // Private helpers
