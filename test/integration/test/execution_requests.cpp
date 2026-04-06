@@ -5,7 +5,9 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
+#include <boost/mysql/any_connection.hpp>
 #include <boost/mysql/client_errc.hpp>
+#include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/execution_state.hpp>
 #include <boost/mysql/field.hpp>
 #include <boost/mysql/field_view.hpp>
@@ -15,53 +17,63 @@
 #include <boost/mysql/with_params.hpp>
 
 #include <boost/asio/deferred.hpp>
+#include <boost/assert/source_location.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/io_result.hpp>
+#include <boost/capy/io_task.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/core/lightweight_test.hpp>
 #include <boost/optional/optional.hpp>
-#include <boost/test/unit_test.hpp>
 
 #include <forward_list>
 #include <functional>
+#include <ranges>
 #include <string>
 #include <vector>
 
 #include "test_common/create_basic.hpp"
-#include "test_common/has_ranges.hpp"
-#include "test_common/network_result.hpp"
+#include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
 #include "test_integration/any_connection_fixture.hpp"
-
-#ifdef BOOST_MYSQL_HAS_RANGES
-#include <ranges>
-#endif
+#include "test_integration/connect_params_builder.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
-using boost::test_tools::per_element;
-namespace asio = boost::asio;
+namespace capy = boost::capy;
 
 // Cover all possible execution requests for execute() and async_execute()
 
 namespace {
 
-BOOST_AUTO_TEST_SUITE(test_execution_requests)
+inline capy::task<void> checked_connect(
+    any_connection& conn,
+    boost::source_location loc = BOOST_CURRENT_LOCATION
+)
+{
+    validate_ok(co_await conn.connect(connect_params_builder().ssl(ssl_mode::disable).build()), loc);
+}
 
-BOOST_FIXTURE_TEST_CASE(query, any_connection_fixture)
+capy::task<void> test_query()
 {
     // Setup
-    connect();
+    any_connection conn{co_await capy::this_coro::executor};
+
+    co_await checked_connect(conn);
     results r;
     execution_state st;
 
     // execute
-    conn.async_execute("SELECT 1", r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, 1), per_element());
+    validate_ok(co_await conn.execute("SELECT 1", r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(1, 1));
 
     // types convertible to string_view work
-    conn.async_execute(std::string("SELECT 1"), r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, 1), per_element());
+    validate_ok(co_await conn.execute(std::string("SELECT 1"), r));
+    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(1, 1));
 
     // spotcheck: start execution with a text query works
-    conn.async_start_execution("SELECT 1", st, as_netresult).validate_no_error();
-    auto rws = conn.async_read_some_rows(st, as_netresult).get();
-    BOOST_TEST(rws == makerows(1, 1), per_element());
+    validate_ok(co_await conn.start_execution("SELECT 1", st));
+    auto rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_RANGE_EQ(rws, makerows(1, 1));
 }
 
 BOOST_FIXTURE_TEST_CASE(stmt_tuple, any_connection_fixture)
@@ -208,6 +220,11 @@ BOOST_FIXTURE_TEST_CASE(with_params_sequence_deferred, any_connection_fixture)
     BOOST_TEST(r.rows() == makerows(2, 14, "aaaaaaaaaa"), per_element());
 }
 
-BOOST_AUTO_TEST_SUITE_END()
-
 }  // namespace
+
+int main()
+{
+    run_coro(test_query());
+
+    return boost::report_errors();
+}
