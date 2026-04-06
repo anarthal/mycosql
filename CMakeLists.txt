@@ -83,40 +83,33 @@ target_compile_features(boost_mycosql PUBLIC cxx_std_20)
 add_executable(mycosql_example example/1_tutorial/1_sync.cpp)
 target_link_libraries(mycosql_example PRIVATE Boost::mycosql)
 
-# # Don't run integration testing unless explicitly requested, since these require a running MySQL server
-# option(BOOST_MYSQL_INTEGRATION_TESTS OFF "Whether to build and run integration tests or not")
-# mark_as_advanced(BOOST_MYSQL_INTEGRATION_TESTS)
-
-# # List of server features that the CI DB server does not support.
-# # Disables running some integration tests and examples
-# set(BOOST_MYSQL_DISABLED_SERVER_FEATURES "" CACHE STRING
-#     "A CMake list of server features not supported by the CI server, for integration tests"
-# )
-# mark_as_advanced(BOOST_MYSQL_DISABLED_SERVER_FEATURES)
+# Don't run integration testing unless explicitly requested, since these require a running MySQL server
+option(BOOST_MYSQL_INTEGRATION_TESTS OFF "Whether to build and run integration tests or not")
+mark_as_advanced(BOOST_MYSQL_INTEGRATION_TESTS)
 
 # # Don't build benchmarks unless explicitly requested, since these require the official
 # # MySQL and MariaDB client libraries
 # option(BOOST_MYSQL_BENCH OFF "Whether to build the benchmarks")
 # mark_as_advanced(BOOST_MYSQL_BENCH)
 
-# # Examples and tests
-# if(BUILD_TESTING)
-#     # Contains some functions to share code between examples and tests
-#     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/utils.cmake)
+# Examples and tests
+if(BUILD_TESTING)
+    # Contains some functions to share code between examples and tests
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/utils.cmake)
 
-#     # Custom target tests; required by the Boost superproject
-#     if(NOT TARGET tests)
-#         add_custom_target(tests)
-#     endif()
+    # Custom target tests; required by the Boost superproject
+    if(NOT TARGET tests)
+        add_custom_target(tests)
+    endif()
 
-#     # Tests
-#     add_subdirectory(test)
+    # Tests
+    add_subdirectory(test)
     
-#     # All examples require a real server to run
-#     if (BOOST_MYSQL_INTEGRATION_TESTS)
-#         add_subdirectory(example)
-#     endif()
-# endif()
+    # # All examples require a real server to run
+    # if (BOOST_MYSQL_INTEGRATION_TESTS)
+    #     add_subdirectory(example)
+    # endif()
+endif()
 
 # if (BOOST_MYSQL_BENCH)
 #     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/utils.cmake)
