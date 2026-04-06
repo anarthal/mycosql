@@ -66,10 +66,6 @@ inline T validate_ok(capy::io_result<diagnostics, T>&& r, source_location loc = 
     return std::move(r.template get<2>());
 }
 
-// TODO: move
-#define BOOST_MYSQL_RANGE_EQ(r1, r2) \
-    BOOST_TEST_ALL_EQ(std::begin(r1), std::end(r1), std::begin(r2), std::end(r2))
-
 }  // namespace boost::mysql::test
 
 #endif

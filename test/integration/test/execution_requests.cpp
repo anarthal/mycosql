@@ -31,6 +31,7 @@
 #include <string>
 #include <vector>
 
+#include "test_common/assert_range_equals.hpp"
 #include "test_common/create_basic.hpp"
 #include "test_common/printing.hpp"
 #include "test_common/run_coro.hpp"
@@ -64,16 +65,16 @@ capy::task<void> test_query()
 
     // execute
     validate_ok(co_await conn.execute("SELECT 1", r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(1, 1));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, 1));
 
     // types convertible to string_view work
     validate_ok(co_await conn.execute(std::string("SELECT 1"), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(1, 1));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, 1));
 
     // spotcheck: start execution with a text query works
     validate_ok(co_await conn.start_execution("SELECT 1", st));
     auto rws = validate_ok(co_await conn.read_some_rows(st));
-    BOOST_MYSQL_RANGE_EQ(rws, makerows(1, 1));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(1, 1));
 }
 
 capy::task<void> test_stmt_tuple()
@@ -89,17 +90,17 @@ capy::task<void> test_stmt_tuple()
 
     // execute
     validate_ok(co_await conn.execute(stmt.bind("42", boost::optional<int>(13)), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "42", 13));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, "42", 13));
 
     // references work
     std::string s = "opqrs";
     validate_ok(co_await conn.execute(stmt.bind(std::ref(s), 21), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "opqrs", 21));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, "opqrs", 21));
 
     // spotcheck: start execution with tuples works
     validate_ok(co_await conn.start_execution(stmt.bind("abc", boost::optional<int>()), st));
     auto rws = validate_ok(co_await conn.read_some_rows(st));
-    BOOST_MYSQL_RANGE_EQ(rws, makerows(2, "abc", nullptr));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(2, "abc", nullptr));
 
     // spotcheck: errors correctly detected
     validate_err(co_await conn.execute(stmt.bind("42"), r), client_errc::wrong_num_params);
@@ -107,7 +108,7 @@ capy::task<void> test_stmt_tuple()
     // spotcheck: lvalues work
     const auto bound_stmt = stmt.bind("42", boost::optional<int>());
     validate_ok(co_await conn.execute(bound_stmt, r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "42", nullptr));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, "42", nullptr));
 }
 
 capy::task<void> test_stmt_range()
@@ -123,17 +124,17 @@ capy::task<void> test_stmt_range()
 
     // execute
     validate_ok(co_await conn.execute(stmt.bind(params.begin(), params.end()), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
 
     // spotcheck: statement with ranges work with start execution
     validate_ok(co_await conn.start_execution(stmt.bind(params.begin(), params.end()), st));
     auto rws = validate_ok(co_await conn.read_some_rows(st));
-    BOOST_MYSQL_RANGE_EQ(rws, makerows(2, 42, "abc"));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(2, 42, "abc"));
 
     // Regression check: executing with a type convertible (but not equal) to field_view works
     const std::vector<field> owning_params{field_view(50), field_view("luv")};
     validate_ok(co_await conn.execute(stmt.bind(owning_params.begin(), owning_params.end()), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 50, "luv"));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, 50, "luv"));
 
     // Spotcheck: errors detected
     auto too_few_params = make_fv_arr(1);
@@ -145,7 +146,7 @@ capy::task<void> test_stmt_range()
     // Spotchecks: lvalues work
     auto bound_stmt = stmt.bind(params.begin(), params.end());
     validate_ok(co_await conn.execute(bound_stmt, r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
 }
 
 capy::task<void> test_with_params()
@@ -158,28 +159,28 @@ capy::task<void> test_with_params()
 
     // execute
     validate_ok(co_await conn.execute(with_params("SELECT {}, {}", 42, "abc"), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, 42, "abc"));
 
     // spotcheck: can be used with start_execution
     validate_ok(co_await conn.start_execution(with_params("SELECT {}, {}", 42, "abc"), st));
     auto rws = validate_ok(co_await conn.read_some_rows(st));
-    BOOST_MYSQL_RANGE_EQ(rws, makerows(2, 42, "abc"));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(2, 42, "abc"));
 
     // references work
     std::string s = "abcdef";
     auto op = conn.execute(with_params("SELECT {}, {}", 42, std::ref(s)), r);
     s = "opqrs";
     validate_ok(co_await std::move(op));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, 42, "opqrs"));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, 42, "opqrs"));
 
     // Queries without parameters work
     validate_ok(co_await conn.execute(with_params("SELECT '{{}}'"), r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(1, "{}"));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "{}"));
 
     // lvalues work
     const auto req = with_params("SELECT {}, {}", "42", std::optional<int>(100));
     validate_ok(co_await conn.execute(req, r));
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(2, "42", 100));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, "42", 100));
 
     // Regression check: mutable ranges work
     std::vector<int> nums{2, 5, 10, 20};
@@ -187,7 +188,7 @@ capy::task<void> test_with_params()
     validate_ok(
         co_await conn.execute(with_params("SELECT {}", std::ranges::views::filter(nums, is_even)), r)
     );
-    BOOST_MYSQL_RANGE_EQ(r.rows(), makerows(3, 2, 10, 20));
+    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(3, 2, 10, 20));
 
     // Error: unformattable values
     validate_err(
