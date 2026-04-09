@@ -17,6 +17,7 @@
 #include <boost/core/lightweight_test.hpp>
 
 #include <chrono>
+#include <iostream>
 
 #include "test_common/assert_range_equals.hpp"
 #include "test_common/create_basic.hpp"
@@ -37,6 +38,7 @@ namespace {
 // any_connection can reconnect after close, even if the stream uses ssl
 capy::task<void> test_reconnect_after_close(ssl_mode mode)
 {
+    std::cerr << "Running test case test_reconnect_after_close: " << mode << std::endl;
     any_connection conn{co_await capy::this_coro::executor};
 
     // Connect and use the connection
@@ -55,6 +57,7 @@ capy::task<void> test_reconnect_after_close(ssl_mode mode)
 // any_connection can reconnect after a handshake failure, even if SSL is used
 capy::task<void> test_reconnect_after_handshake_error(ssl_mode mode)
 {
+    std::cerr << "Running test case test_reconnect_after_handshake_error: " << mode << std::endl;
     any_connection conn{co_await capy::this_coro::executor};
 
     // Error during server handshake
@@ -73,6 +76,7 @@ capy::task<void> test_reconnect_after_handshake_error(ssl_mode mode)
 // any_connection can reconnect while it's connected
 capy::task<void> test_reconnect_while_connected(ssl_mode mode)
 {
+    std::cerr << "Running test case test_reconnect_while_connected: " << mode << std::endl;
     any_connection conn{co_await capy::this_coro::executor};
 
     // Connect and use the connection

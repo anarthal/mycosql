@@ -75,7 +75,7 @@ public:
 
     capy::io_task<std::size_t> read_some(capy::mutable_buffer buff) override
     {
-        if (ssl_stream_.has_value())
+        if (tls_enabled_)
             co_return co_await ssl_stream_->read_some(buff);
         else
             co_return co_await sock_.read_some(buff);
@@ -83,7 +83,7 @@ public:
 
     capy::io_task<std::size_t> write_some(capy::const_buffer buff) override
     {
-        if (ssl_stream_.has_value())
+        if (tls_enabled_)
             co_return co_await ssl_stream_->write_some(buff);
         else
             co_return co_await sock_.write_some(buff);
