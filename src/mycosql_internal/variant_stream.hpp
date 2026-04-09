@@ -29,9 +29,6 @@
 #include <optional>
 #include <string>
 
-#include "mycosql_internal/coroutine.hpp"
-#include "mycosql_internal/ssl_context_with_default.hpp"
-
 namespace boost {
 namespace mysql {
 namespace detail {
@@ -52,21 +49,33 @@ inline capy::io_task<> range_connect(corosio::tcp_socket& sock, const corosio::r
     co_return {ec};
 }
 
+inline corosio::tls_context default_ssl_context()
+{
+    // As of MySQL 5.7.35, support for previous TLS versions is deprecated,
+    // so this is a secure default. User can override it if they want
+    static corosio::tls_context ctx;
+    return ctx;
+}
+
 // Implements the EngineStream concept (see stream_adaptor)
 class variant_stream final : public mysql_stream
 {
     corosio::resolver resolv_;
     corosio::tcp_socket sock_;
+    std::optional<corosio::tls_context> tls_ctx_;
     std::optional<corosio::openssl_stream> ssl_stream_;
     bool tls_enabled_{false};
     // TODO: UNIX
 
 public:
-    variant_stream(capy::execution_context& ctx) : mysql_stream(true), resolv_(ctx), sock_(ctx) {}
+    variant_stream(capy::execution_context& ctx, std::optional<corosio::tls_context> tls_ctx)
+        : mysql_stream(true), resolv_(ctx), sock_(ctx), tls_ctx_(std::move(tls_ctx))
+    {
+    }
 
     capy::io_task<std::size_t> read_some(capy::mutable_buffer buff) override
     {
-        if (ssl_stream_.has_value())
+        if (tls_enabled_)
             co_return co_await ssl_stream_->read_some(buff);
         else
             co_return co_await sock_.read_some(buff);
@@ -74,7 +83,7 @@ public:
 
     capy::io_task<std::size_t> write_some(capy::const_buffer buff) override
     {
-        if (ssl_stream_.has_value())
+        if (tls_enabled_)
             co_return co_await ssl_stream_->write_some(buff);
         else
             co_return co_await sock_.write_some(buff);
@@ -123,12 +132,11 @@ public:
     {
         BOOST_ASSERT(!tls_enabled_);
 
-        // TODO: accept the TLS context
         // Create the stream if required
         if (ssl_stream_)
             ssl_stream_->reset();
         else
-            ssl_stream_.emplace(capy::any_stream(&sock_), corosio::tls_context());
+            ssl_stream_.emplace(capy::any_stream(&sock_), tls_ctx_.value_or(default_ssl_context()));
 
         // Actually perform the handshake
         auto [ec] = co_await ssl_stream_->handshake(corosio::tls_stream::client);

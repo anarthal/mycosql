@@ -20,6 +20,8 @@
 #include <boost/mysql/detail/connect_params_helpers.hpp>
 #include <boost/mysql/detail/engine.hpp>
 
+#include <memory>
+
 #include "mycosql_internal/sansio/connection_state.hpp"
 #include "mycosql_internal/variant_stream.hpp"
 
@@ -34,19 +36,15 @@ struct any_connection::impl_t
 };
 
 // Construction and destruction
-static std::unique_ptr<detail::mysql_stream> create_variant_stream(capy::execution_context& ctx)
-{
-    return std::unique_ptr<detail::mysql_stream>{new detail::variant_stream(ctx)};
-}
-
 any_connection::any_connection(capy::execution_context& ctx, any_connection_params params)
 {
-    auto stream = create_variant_stream(ctx);
     impl_.reset(new impl_t{
-        {params.initial_buffer_size, params.max_buffer_size, stream->supports_tls()},
-        std::move(stream),
+        {params.initial_buffer_size, params.max_buffer_size, true},
+        std::unique_ptr<detail::mysql_stream>{new detail::variant_stream{ctx, std::move(params.tls_ctx)}}
     });
 }
+
+any_connection::any_connection(any_connection&& other) noexcept = default;
 
 any_connection& any_connection::operator=(any_connection&& rhs) noexcept = default;
 any_connection::~any_connection() = default;
@@ -78,10 +76,11 @@ void any_connection::set_meta_mode(metadata_mode v) noexcept { impl_->st.data().
 
 boost::optional<std::uint32_t> any_connection::connection_id() const noexcept
 {
-    auto id = impl_->st.data().connection_id;
-    if (id == 0)
+    const auto& data = impl_->st.data();
+    if (data.status == detail::connection_status::not_connected)
         return {};
-    return id;
+    else
+        return data.connection_id;
 }
 
 // Private helpers

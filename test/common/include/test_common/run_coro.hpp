@@ -5,22 +5,17 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#ifndef BOOST_MYSQL_TEST_COMMON_INCLUDE_TEST_COMMON_IO_CONTEXT_FIXTURE_HPP
-#define BOOST_MYSQL_TEST_COMMON_INCLUDE_TEST_COMMON_IO_CONTEXT_FIXTURE_HPP
+#ifndef BOOST_MYSQL_TEST_INTEGRATION_INCLUDE_TEST_INTEGRATION_RUN_CORO_HPP
+#define BOOST_MYSQL_TEST_INTEGRATION_INCLUDE_TEST_INTEGRATION_RUN_CORO_HPP
 
-#include <boost/asio/io_context.hpp>
+#include <boost/assert/source_location.hpp>
+#include <boost/capy/task.hpp>
 
 namespace boost {
 namespace mysql {
 namespace test {
 
-struct io_context_fixture
-{
-    asio::io_context ctx;
-
-    // Checks that we effectively run out of work
-    ~io_context_fixture();
-};
+void run_coro(capy::task<void> fn, boost::source_location loc = BOOST_CURRENT_LOCATION);
 
 }  // namespace test
 }  // namespace mysql

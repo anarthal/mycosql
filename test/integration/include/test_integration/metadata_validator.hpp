@@ -11,6 +11,8 @@
 #include <boost/mysql/metadata.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
 
+#include <boost/assert/source_location.hpp>
+
 #include <vector>
 
 namespace boost {
@@ -59,7 +61,7 @@ public:
           ignore_flags_(std::move(ignore_flags))
     {
     }
-    void validate(const metadata& value) const;
+    void validate(const metadata& value, source_location loc = BOOST_CURRENT_LOCATION) const;
     column_type type() const noexcept { return type_; }
 
 private:
@@ -73,8 +75,16 @@ private:
     std::vector<flag_getter> ignore_flags_;
 };
 
-void validate_meta(const metadata_collection_view& actual, const std::vector<meta_validator>& expected);
-void validate_2fields_meta(metadata_collection_view fields, string_view table);
+void validate_meta(
+    const metadata_collection_view& actual,
+    const std::vector<meta_validator>& expected,
+    source_location loc = BOOST_CURRENT_LOCATION
+);
+void validate_2fields_meta(
+    metadata_collection_view fields,
+    std::string_view table,
+    source_location loc = BOOST_CURRENT_LOCATION
+);
 
 }  // namespace test
 }  // namespace mysql

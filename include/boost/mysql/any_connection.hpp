@@ -27,12 +27,14 @@
 #include <boost/capy/concept/executor.hpp>
 #include <boost/capy/ex/execution_context.hpp>
 #include <boost/capy/io_task.hpp>
+#include <boost/corosio/tls_context.hpp>
 #include <boost/optional/optional.hpp>
 #include <boost/system/result.hpp>
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -53,26 +55,27 @@ class stage_response;
  */
 struct any_connection_params
 {
-    // /**
-    //  * \brief An external SSL context containing options to configure TLS.
-    //  * \details
-    //  * Relevant only for SSL connections (those that result on \ref
-    //  * any_connection::uses_ssl returning `true`).
-    //  * \n
-    //  * If the connection is configured to use TLS, an internal `asio::ssl::stream`
-    //  * object will be created. If this member is set to a non-null value,
-    //  * this internal object will be initialized using the passed context.
-    //  * This is the only way to configure TLS options in `any_connection`.
-    //  * \n
-    //  * If the connection is configured to use TLS and this member is `nullptr`,
-    //  * an internal `asio::ssl::context` object with suitable default options
-    //  * will be created.
-    //  *
-    //  * \par Object lifetimes
-    //  * If set to non-null, the pointee object must be kept alive until
-    //  * all \ref any_connection objects constructed from `*this` are destroyed.
-    //  */
-    // asio::ssl::context* ssl_context{};
+    // TODO: update this
+    /**
+     * \brief An external SSL context containing options to configure TLS.
+     * \details
+     * Relevant only for SSL connections (those that result on \ref
+     * any_connection::uses_ssl returning `true`).
+     * \n
+     * If the connection is configured to use TLS, an internal `asio::ssl::stream`
+     * object will be created. If this member is set to a non-null value,
+     * this internal object will be initialized using the passed context.
+     * This is the only way to configure TLS options in `any_connection`.
+     * \n
+     * If the connection is configured to use TLS and this member is `nullptr`,
+     * an internal `asio::ssl::context` object with suitable default options
+     * will be created.
+     *
+     * \par Object lifetimes
+     * If set to non-null, the pointee object must be kept alive until
+     * all \ref any_connection objects constructed from `*this` are destroyed.
+     */
+    std::optional<corosio::tls_context> tls_ctx{};
 
     /**
      * \brief The initial size of the connection's buffer, in bytes.
@@ -172,7 +175,8 @@ public:
      * an \ref any_connection_params object to this constructor.
      */
     template <capy::Executor Ex>
-    any_connection(const Ex& ex, any_connection_params params = {}) : any_connection(ex.context(), params)
+    any_connection(const Ex& ex, any_connection_params params = {})
+        : any_connection(ex.context(), std::move(params))
     {
     }
 
@@ -193,7 +197,7 @@ public:
     /**
      * \brief Move constructor.
      */
-    any_connection(any_connection&& other) noexcept = default;
+    any_connection(any_connection&& other) noexcept;
 
     /**
      * \brief Move assignment.

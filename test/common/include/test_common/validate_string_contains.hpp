@@ -8,29 +8,20 @@
 #ifndef BOOST_MYSQL_TEST_COMMON_INCLUDE_TEST_COMMON_VALIDATE_STRING_CONTAINS_HPP
 #define BOOST_MYSQL_TEST_COMMON_INCLUDE_TEST_COMMON_VALIDATE_STRING_CONTAINS_HPP
 
-#include <boost/test/unit_test.hpp>
+#include <boost/assert/source_location.hpp>
 
-#include <algorithm>
-#include <string>
+#include <string_view>
 #include <vector>
 
 namespace boost {
 namespace mysql {
 namespace test {
 
-inline void validate_string_contains(std::string value, const std::vector<std::string>& to_check)
-{
-    std::transform(value.begin(), value.end(), value.begin(), [](char c) {
-        return static_cast<char>(tolower(c));
-    });
-    for (const auto& elm : to_check)
-    {
-        BOOST_TEST(
-            value.find(elm) != std::string::npos,
-            "Substring '" << elm << "' not found in '" << value << "'"
-        );
-    }
-}
+void validate_string_contains(
+    std::string_view value,
+    const std::vector<std::string>& to_check,
+    boost::source_location loc = BOOST_CURRENT_LOCATION
+);
 
 }  // namespace test
 }  // namespace mysql

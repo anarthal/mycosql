@@ -7,11 +7,14 @@
 
 #include <boost/mysql/character_set.hpp>
 #include <boost/mysql/client_errc.hpp>
+#include <boost/mysql/column_type.hpp>
 #include <boost/mysql/common_server_errc.hpp>
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/error_with_diagnostics.hpp>
 #include <boost/mysql/field_view.hpp>
+#include <boost/mysql/metadata.hpp>
+#include <boost/mysql/metadata_collection_view.hpp>
 #include <boost/mysql/metadata_mode.hpp>
 #include <boost/mysql/pipeline.hpp>
 #include <boost/mysql/row.hpp>
@@ -21,54 +24,56 @@
 
 #include <boost/mysql/detail/access.hpp>
 
-#include <boost/asio/any_io_executor.hpp>
-#include <boost/asio/bind_executor.hpp>
-#include <boost/asio/dispatch.hpp>
-#include <boost/asio/execution/blocking.hpp>
-#include <boost/asio/execution/relationship.hpp>
-#include <boost/asio/execution_context.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/require.hpp>
 #include <boost/assert/source_location.hpp>
-#include <boost/test/unit_test.hpp>
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/io_result.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/core/lightweight_test.hpp>
+#include <boost/corosio/io_context.hpp>
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cstring>
-#include <functional>
 #include <iomanip>
+#include <iostream>
 #include <ostream>
-#include <thread>
-#include <type_traits>
-#include <utility>
+#include <ranges>
+#include <sstream>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "test_common/assert_buffer_equals.hpp"
-#include "test_common/io_context_fixture.hpp"
-#include "test_common/network_result.hpp"
-#include "test_common/poll_until.hpp"
+#include "test_common/check_meta.hpp"
 #include "test_common/printing.hpp"
-#include "test_common/tracker_executor.hpp"
+#include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
 #include "test_common/validate_string_contains.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
+using namespace std::chrono_literals;
 
 //
 // assert_buffer_equals.hpp
 //
-std::ostream& boost::mysql::test::operator<<(std::ostream& os, buffer_printer buff)
+static std::string format_buffer(std::span<const std::uint8_t> buff)
 {
+    std::ostringstream os;
     os << std::setfill('0') << std::hex << "{ ";
-    for (std::size_t i = 0; i < buff.buff.size(); ++i)
+    for (std::size_t i = 0; i < buff.size(); ++i)
     {
-        os << "0x" << std::setw(2) << static_cast<int>(buff.buff.data()[i]) << ", ";
+        os << "0x" << std::setw(2) << static_cast<int>(buff.data()[i]) << ", ";
     }
-    return os << "}";
+    os << "}";
+    return os.str();
 }
 
-bool boost::mysql::test::buffer_equals(span<const std::uint8_t> b1, span<const std::uint8_t> b2)
+std::ostream& boost::mysql::test::operator<<(std::ostream& os, buffer_printer buff)
+{
+    return os << format_buffer(buff.buff);
+}
+
+bool boost::mysql::test::buffer_equals(std::span<const std::uint8_t> b1, std::span<const std::uint8_t> b2)
 {
     // If any of the buffers are empty (data() == nullptr), prevent
     // calling memcmp (UB)
@@ -94,6 +99,32 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const diagnostics& diag
     const auto& impl = detail::access::get_impl(diag);
     return os << "diagnostics{ " << (impl.is_server ? ".server_message" : ".client_message") << " = \""
               << impl.msg << "\" }";
+}
+
+std::ostream& boost::mysql::operator<<(std::ostream& os, const metadata& value)
+{
+    // clang-format off
+    return os << "metadata{ "
+              << ".database = \"" << value.database()
+              << "\", .table = \"" << value.table()
+              << "\", .original_table = \"" << value.original_table()
+              << "\", .column_name = \"" << value.column_name()
+              << "\", .original_column_name = \"" << value.original_column_name()
+              << "\", .type = " << value.type()
+              << ", .decimals = " << value.decimals()
+              << ", .column_collation = " << value.column_collation()
+              << ", .column_length = " << value.column_length()
+              << ", .is_not_null = " << value.is_not_null()
+              << ", .is_primary_key = " << value.is_primary_key()
+              << ", .is_unique_key = " << value.is_unique_key()
+              << ", .is_multiple_key = " << value.is_multiple_key()
+              << ", .is_unsigned = " << value.is_unsigned()
+              << ", .is_zerofill = " << value.is_zerofill()
+              << ", .is_auto_increment = " << value.is_auto_increment()
+              << ", .has_no_default_value = " << value.has_no_default_value()
+              << ", .is_set_to_now_on_update = " << value.is_set_to_now_on_update()
+              << " }";
+    // clang-format on
 }
 
 std::ostream& boost::mysql::operator<<(std::ostream& os, const row_view& value)
@@ -155,407 +186,98 @@ std::ostream& boost::mysql::operator<<(std::ostream& os, const character_set& v)
 }
 
 //
-// tracker_executor.hpp
+// validate_io_result.hpp
 //
-
-namespace {
-
-// Are we in the call stack of an initiating function?
-thread_local bool g_is_running_initiation = false;
-
-// Produce unique executor IDs (start in 1)
-std::atomic_int next_executor_id{1};
-
-// The executor call stack
-thread_local std::vector<int> g_executor_call_stack;
-
-// Guard to remove an entry from the stack
-struct executor_call_stack_guard
-{
-    executor_call_stack_guard(int executor_id) { g_executor_call_stack.push_back(executor_id); }
-    executor_call_stack_guard(const executor_call_stack_guard&) = delete;
-    executor_call_stack_guard(executor_call_stack_guard&&) = delete;
-    executor_call_stack_guard& operator=(const executor_call_stack_guard&) = delete;
-    executor_call_stack_guard& operator=(executor_call_stack_guard&&) = delete;
-    ~executor_call_stack_guard() { g_executor_call_stack.pop_back(); }
-};
-
-// Wraps a function object to insert tracking of the caller executor
-template <class Function>
-struct tracker_executor_function
-{
-    int executor_id;
-    Function fn;
-
-    void operator()()
-    {
-        executor_call_stack_guard guard(executor_id);
-        std::move(fn)();
-    }
-};
-
-template <class Function>
-tracker_executor_function<typename std::decay<Function>::type> create_tracker_executor_function(
-    int executor_id,
-    Function&& fn
-)
-{
-    return {executor_id, std::forward<Function>(fn)};
-}
-
-}  // namespace
-
-namespace boost {
-namespace mysql {
-namespace test {
-
-class tracker_executor
-{
-public:
-    tracker_executor(int id, boost::asio::any_io_executor ex) noexcept : id_(id), ex_(std::move(ex)) {}
-
-    bool operator==(const tracker_executor& rhs) const noexcept { return id_ == rhs.id_ && ex_ == rhs.ex_; }
-    bool operator!=(const tracker_executor& rhs) const noexcept { return !(*this == rhs); }
-    int id() const { return id_; }
-
-#ifdef BOOST_ASIO_USE_TS_EXECUTOR_AS_DEFAULT
-
-    // TS-executor interface
-    asio::execution_context& context() const noexcept { return ex_.context(); }
-    void on_work_started() const noexcept { ex_.on_work_started(); }
-    void on_work_finished() const noexcept { ex_.on_work_finished(); }
-
-    template <typename Function, typename Allocator>
-    void dispatch(Function&& f, const Allocator& a) const
-    {
-        ex_.dispatch(create_tracker_executor_function(id_, std::forward<Function>(f)), a);
-    }
-
-    template <typename Function, typename Allocator>
-    void post(Function&& f, const Allocator& a) const
-    {
-        ex_.post(create_tracker_executor_function(id_, std::forward<Function>(f)), a);
-    }
-
-    template <typename Function, typename Allocator>
-    void defer(Function&& f, const Allocator& a) const
-    {
-        ex_.defer(create_tracker_executor_function(id_, std::forward<Function>(f)), a);
-    }
-
-#else
-
-    // Standard executors interface
-    template <class Property>
-    tracker_executor require(
-        const Property& p,
-        typename std::enable_if<asio::can_require<asio::any_io_executor, Property>::value>::type* = nullptr
-    ) const
-    {
-        return tracker_executor(id_, asio::require(ex_, p));
-    }
-
-    template <class Property>
-    tracker_executor prefer(
-        const Property& p,
-        typename std::enable_if<asio::can_prefer<asio::any_io_executor, Property>::value>::type* = nullptr
-    ) const
-    {
-        return tracker_executor(id_, asio::prefer(ex_, p));
-    }
-
-    template <class Property>
-    auto query(
-        const Property& p,
-        typename std::enable_if<asio::can_query<asio::any_io_executor, Property>::value>::type* = nullptr
-    ) const -> decltype(asio::query(std::declval<boost::asio::any_io_executor>(), p))
-    {
-        return boost::asio::query(ex_, p);
-    }
-
-    template <typename Function>
-    void execute(Function&& f) const
-    {
-        ex_.execute(create_tracker_executor_function(id_, std::forward<Function>(f)));
-    }
-#endif
-
-private:
-    int id_;
-    boost::asio::any_io_executor ex_;
-};
-
-}  // namespace test
-}  // namespace mysql
-}  // namespace boost
-
-// Asio fails to detect that a type is equaility comparable under MSVC, so we need to do this
-namespace boost {
-namespace asio {
-namespace traits {
-
-template <>
-struct equality_comparable<tracker_executor>
-{
-    static constexpr bool is_valid = true;
-    static constexpr bool is_noexcept = true;
-};
-
-template <typename Function>
-struct execute_member<tracker_executor, Function>
-{
-    static constexpr bool is_valid = true;
-    static constexpr bool is_noexcept = false;
-    using result_type = void;
-};
-
-template <class Property>
-struct require_member<
-    tracker_executor,
-    Property,
-    typename std::enable_if<asio::can_require<asio::any_io_executor, Property>::value>::type>
-{
-    static constexpr bool is_valid = true;
-    static constexpr bool is_noexcept = false;
-    using result_type = tracker_executor;
-};
-
-template <typename Property>
-struct prefer_member<
-    tracker_executor,
-    Property,
-    typename std::enable_if<asio::can_prefer<asio::any_io_executor, Property>::value>::type>
-{
-    static constexpr bool is_valid = true;
-    static constexpr bool is_noexcept = false;
-    using result_type = tracker_executor;
-};
-
-template <typename Property>
-struct query_member<
-    tracker_executor,
-    Property,
-    typename std::enable_if<asio::can_query<asio::any_io_executor, Property>::value>::type>
-{
-    static constexpr bool is_valid = true;
-    static constexpr bool is_noexcept = false;
-    using result_type = decltype(boost::asio::query(
-        std::declval<const any_io_executor&>(),
-        std::declval<const Property&>()
-    ));
-};
-
-}  // namespace traits
-}  // namespace asio
-}  // namespace boost
-
-boost::mysql::test::tracker_executor_result boost::mysql::test::create_tracker_executor(
-    asio::any_io_executor inner
-)
-{
-    int id = ++next_executor_id;
-    return {id, tracker_executor(id, std::move(inner))};
-}
-
-boost::span<const int> boost::mysql::test::executor_stack() { return g_executor_call_stack; }
-
-int boost::mysql::test::get_executor_id(asio::any_io_executor ex)
-{
-    auto* typed_ex = ex.target<tracker_executor>();
-    return typed_ex ? typed_ex->id() : -1;
-}
-boost::mysql::test::initiation_guard::initiation_guard()
-{
-    BOOST_ASSERT(!g_is_running_initiation);
-    g_is_running_initiation = true;
-}
-
-boost::mysql::test::initiation_guard::~initiation_guard()
-{
-    BOOST_ASSERT(g_is_running_initiation);
-    g_is_running_initiation = false;
-}
-
-bool boost::mysql::test::is_initiation_function() { return g_is_running_initiation; }
-
-//
-// poll_until.hpp
-//
-
-void boost::mysql::test::poll_until(asio::io_context& ctx, const bool* done, source_location loc)
-{
-    poll_until(ctx, [done]() { return *done; }, loc);
-}
-
-void boost::mysql::test::poll_until(
-    asio::io_context& ctx,
-    const std::function<bool()>& done,
-    source_location loc
-)
-{
-    BOOST_TEST_CONTEXT("Called from " << loc)
-    {
-        using std::chrono::steady_clock;
-
-        // Restart the context, in case it was stopped
-        ctx.restart();
-
-        // Poll until this time point
-        constexpr std::chrono::seconds timeout(15);
-        auto timeout_tp = steady_clock::now() + timeout;
-
-        // Perform the polling
-        while (!done() && steady_clock::now() < timeout_tp)
-        {
-            ctx.poll();
-            std::this_thread::yield();
-        }
-
-        // Check for timeout
-        BOOST_TEST_REQUIRE(done());
-    }
-}
-
-void boost::mysql::test::run_in_context(
-    asio::io_context& ctx,
-    const std::function<void()>& fn,
-    source_location loc
-)
-{
-    bool finished = false;
-    asio::dispatch(asio::bind_executor(ctx.get_executor(), [fn, &finished]() {
-        fn();
-        finished = true;
-    }));
-    poll_until(ctx, &finished, loc);
-}
-
-//
-// io_context_fixture.hpp
-//
-boost::mysql::test::io_context_fixture::~io_context_fixture()
-{
-    // Verify that our tests don't leave unfinished work
-    ctx.poll();
-    BOOST_TEST(ctx.stopped());
-}
-
-//
-// network_result.hpp
-//
-
-void boost::mysql::test::network_result_base::validate_immediate(bool expect_immediate, source_location loc)
-    const
-{
-    BOOST_TEST_CONTEXT("Called from " << loc) { BOOST_TEST(was_immediate == expect_immediate); }
-}
-
-void boost::mysql::test::network_result_base::validate_no_error(source_location loc) const
-{
-    validate_error(error_code(), diagnostics(), loc);
-}
-
-void boost::mysql::test::network_result_base::validate_no_error_nodiag(source_location loc) const
-{
-    validate_error(error_code(), create_server_diag("<diagnostics unavailable>"), loc);
-}
-
-void boost::mysql::test::network_result_base::validate_error(
-    error_code expected_err,
+void boost::mysql::test::validate_err_impl(
+    error_code expected_ec,
     const diagnostics& expected_diag,
-    source_location loc
-) const
-{
-    BOOST_TEST_CONTEXT("Called from " << loc)
-    {
-        BOOST_TEST(diag == expected_diag);
-        BOOST_TEST_REQUIRE(err == expected_err);
-    }
-}
-
-void boost::mysql::test::network_result_base::validate_error(
-    common_server_errc expected_err,
-    string_view expected_msg,
-    source_location loc
-)
-{
-    validate_error(expected_err, create_server_diag(expected_msg), loc);
-}
-
-void boost::mysql::test::network_result_base::validate_error(
-    client_errc expected_err,
-    string_view expected_msg,
-    source_location loc
-)
-{
-    validate_error(expected_err, create_client_diag(expected_msg), loc);
-}
-
-void boost::mysql::test::network_result_base::validate_error_contains(
-    error_code expected_err,
-    const std::vector<std::string>& pieces,
-    source_location loc
-)
-{
-    BOOST_TEST_CONTEXT("Called from " << loc)
-    {
-        validate_string_contains(diag.server_message(), pieces);
-        BOOST_TEST_REQUIRE(err == expected_err);
-    }
-}
-
-void boost::mysql::test::network_result_base::validate_any_error(source_location loc) const
-{
-    BOOST_TEST_CONTEXT("Called from " << loc) { BOOST_TEST_REQUIRE(err != error_code()); }
-}
-
-boost::mysql::test::test_detail::as_netres_handler_base::as_netres_handler_base(
-    asio::io_context& ctx,
-    asio::cancellation_slot slot,
-    const diagnostics* diag
-)
-    : ex_(create_tracker_executor(ctx.get_executor())),
-      immediate_ex_(create_tracker_executor(ctx.get_executor())),
-      slot_(slot),
-      diag_ptr(diag)
-{
-}
-
-void boost::mysql::test::test_detail::as_netres_handler_base::complete_base(
     error_code ec,
-    network_result_base& netres
-) const
+    const diagnostics& diag,
+    source_location loc
+)
 {
-    // Are we in an immediate completion?
-    bool is_immediate = is_initiation_function();
+    bool ok = BOOST_TEST_EQ(ec, expected_ec);
+    ok &= BOOST_TEST_EQ(diag, expected_diag);
+    if (!ok)
+        std::cerr << "  Called from " << loc << std::endl;
+}
 
-    // Check executor. The passed executor must be the top one in all cases.
-    // Immediate completions must be dispatched through the immediate executor, too.
-    // In all cases, we may encounter a bigger stack because of previous immediate completions.
-    const std::array<int, 1> stack_data_regular{{ex_.executor_id}};
-    const std::array<int, 2> stack_data_immediate{
-        {immediate_ex_.executor_id, ex_.executor_id}
-    };
+void boost::mysql::test::validate_ok_impl(error_code ec, const diagnostics& diag, source_location loc)
+{
+    // BOOST_TEST_NOT doesn't print its argument.
+    // Checking against error_code() doesn't work, because we have a mixture of std and boost codes
+    if (!BOOST_TEST_NOT(ec) || !BOOST_TEST_EQ(diag, diagnostics()))
+        std::cerr << "  Error was: " << ec.what() << "\n  Called from " << loc << std::endl;
+}
 
-    // Expected top of the executor stack
-    boost::span<const int> expected_stack_top = is_immediate ? boost::span<const int>(stack_data_immediate)
-                                                             : boost::span<const int>(stack_data_regular);
+//
+// check_meta.hpp
+//
+void boost::mysql::test::check_meta(
+    metadata_collection_view meta,
+    const std::vector<column_type>& expected_types
+)
+{
+    auto types = meta | std::ranges::views::transform([](const metadata& m) { return m.type(); });
+    BOOST_TEST_ALL_EQ(types.begin(), types.end(), expected_types.begin(), expected_types.end());
+}
 
-    // Actual top of the executor stack
-    auto actual_stack_top = executor_stack().last(
-        (std::min)(executor_stack().size(), expected_stack_top.size())
-    );
+void boost::mysql::test::check_meta(
+    metadata_collection_view meta,
+    const std::vector<std::pair<column_type, std::string_view>>& expected
+)
+{
+    auto types = meta | std::ranges::views::transform([](const metadata& m) { return m.type(); });
+    auto expected_types = expected |
+                          std::ranges::views::transform(
+                              [](const std::pair<column_type, std::string_view>& p) { return p.first; }
+                          );
+    BOOST_TEST_ALL_EQ(types.begin(), types.end(), expected_types.begin(), expected_types.end());
 
-    // Compare
-    BOOST_TEST(actual_stack_top == expected_stack_top, boost::test_tools::per_element());
+    auto names = meta | std::ranges::views::transform([](const metadata& m) { return m.column_name(); });
+    auto expected_names = expected |
+                          std::ranges::views::transform(
+                              [](const std::pair<column_type, std::string_view>& p) { return p.second; }
+                          );
+    BOOST_TEST_ALL_EQ(names.begin(), names.end(), expected_names.begin(), expected_names.end());
+}
 
-    // Assign error code and diagnostics
-    netres.err = ec;
-    if (diag_ptr)
-        netres.diag = *diag_ptr;
-    else
-        netres.diag = create_server_diag("<diagnostics unavailable>");
+//
+// validate_string_contains.hpp
+//
+void boost::mysql::test::validate_string_contains(
+    std::string_view value,
+    const std::vector<std::string>& to_check,
+    boost::source_location loc
+)
+{
+    std::string lower(value);
+    std::transform(lower.begin(), lower.end(), lower.begin(), [](char c) {
+        return static_cast<char>(tolower(c));
+    });
+    for (const auto& elm : to_check)
+    {
+        if (!BOOST_TEST(lower.find(elm) != std::string::npos))
+        {
+            std::cerr << "   Substring '" << elm << "' not found in '" << value << "'\n"
+                      << "   Called from " << loc << "\n";
+        }
+    }
+}
 
-    // Record immediate-ness
-    netres.was_immediate = is_immediate;
+//
+// run_coro.hpp
+//
+static constexpr auto test_timeout = 10s;
+
+void boost::mysql::test::run_coro(capy::task<void> task, source_location loc)
+{
+    // Run the task with a timeout
+    corosio::io_context ctx;
+    capy::run_async(ctx.get_executor())(std::move(task));
+    ctx.run_for(test_timeout);
+
+    // Check that we finished the job (as opposed to timeout)
+    if (!BOOST_TEST(ctx.stopped()))
+        std::cerr << "  Called from " << loc << std::endl;
 }

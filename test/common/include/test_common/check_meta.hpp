@@ -13,36 +13,19 @@
 #include <boost/mysql/column_type.hpp>
 #include <boost/mysql/metadata_collection_view.hpp>
 
-#include <boost/test/unit_test.hpp>
-
-#include <initializer_list>
 #include <string_view>
+#include <vector>
 
 namespace boost {
 namespace mysql {
 namespace test {
 
-inline void check_meta(metadata_collection_view meta, const std::vector<column_type>& expected_types)
-{
-    BOOST_TEST_REQUIRE(meta.size() == expected_types.size());
-    for (std::size_t i = 0; i < meta.size(); ++i)
-    {
-        BOOST_TEST(meta[i].type() == expected_types[i]);
-    }
-}
+void check_meta(metadata_collection_view meta, const std::vector<column_type>& expected_types);
 
-inline void check_meta(
+void check_meta(
     metadata_collection_view meta,
-    const std::vector<std::pair<column_type, string_view>>& expected
-)
-{
-    BOOST_TEST_REQUIRE(meta.size() == expected.size());
-    for (std::size_t i = 0; i < meta.size(); ++i)
-    {
-        BOOST_TEST(meta[i].type() == expected[i].first);
-        BOOST_TEST(meta[i].type() == expected[i].first);
-    }
-}
+    const std::vector<std::pair<column_type, std::string_view>>& expected
+);
 
 }  // namespace test
 }  // namespace mysql
