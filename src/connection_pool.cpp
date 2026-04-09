@@ -15,16 +15,19 @@
 
 #include "mycosql_internal/connection_pool/connection_pool_impl.hpp"
 
+using namespace boost::mysql;
 namespace capy = boost::capy;
 
-boost::mysql::connection_pool::connection_pool(capy::execution_context& ctx, pool_params&& params, int)
+connection_pool::connection_pool(capy::execution_context& ctx, pool_params&& params, int)
     : impl_(new detail::basic_pool_impl(ctx, std::move(params)))
 {
 }
 
-capy::io_task<> boost::mysql::connection_pool::run() { return impl_->run(); }
+connection_pool::~connection_pool() = default;
 
-capy::io_task<boost::mysql::diagnostics> boost::mysql::connection_pool::with_connection(
+capy::io_task<> connection_pool::run() { return impl_->run(); }
+
+capy::io_task<diagnostics> connection_pool::with_connection(
     compat::function_ref<capy::io_task<>(pooled_connection&)> fn
 )
 {
