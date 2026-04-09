@@ -12,9 +12,7 @@
 #include <boost/mysql/defaults.hpp>
 #include <boost/mysql/ssl_mode.hpp>
 
-#include <boost/asio/any_io_executor.hpp>
-#include <boost/asio/ssl/context.hpp>
-#include <boost/optional/optional.hpp>
+#include <boost/corosio/tls_context.hpp>
 
 #include <chrono>
 #include <cstddef>
@@ -101,7 +99,7 @@ struct pool_params
      * If an empty value is passed (the default) and the connections require TLS,
      * an internal SSL context with suitable options will be created by the pool.
      */
-    boost::optional<asio::ssl::context> ssl_ctx{};
+    corosio::tls_context tls_ctx{};
 
     /**
      * \brief The timeout to use when connecting.
@@ -159,39 +157,6 @@ struct pool_params
      * This value must not be negative.
      */
     std::chrono::steady_clock::duration ping_timeout{std::chrono::seconds(10)};
-
-    /**
-     * \brief Enables or disables thread-safety.
-     * \details
-     * When set to `true`, the resulting connection pool are able to
-     * be shared between threads at the cost of some performance.
-     *
-     * Enabling thread safety for a pool creates an internal `asio::strand` object
-     * wrapping the executor passed to the pool's constructor.
-     * All state-mutating functions (including \ref connection_pool::async_run,
-     * \ref connection_pool::async_get_connection and returning connections)
-     * will be run through the created strand.
-     *
-     * Thread-safety doesn't extend to individual connections: \ref pooled_connection
-     * objects can't be shared between threads. Thread-safety does not protect
-     * objects that don't belong to the pool. For instance, `asio::cancel_after`
-     * creates a timer that must be protected with a strand.
-     * Refer to
-     * <a href="../../connection_pool.html#mysql.connection_pool.thread_safe">this
-     * page</a> for more info.
-     */
-    bool thread_safe{false};
-
-    /**
-     * \brief The executor to be used by individual connections created by the pool.
-     * \details
-     * If this member is set to a non-empty value
-     * (that is, `static_cast<bool>(connection_executor) == true`),
-     * individual connections will be created using this executor.
-     * Otherwise, connections will use the pool's executor
-     * (as per \ref connection_pool::get_executor).
-     */
-    asio::any_io_executor connection_executor{};
 };
 
 }  // namespace mysql

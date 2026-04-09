@@ -11,8 +11,8 @@
 #include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
 
-#include <boost/asio/error.hpp>
 #include <boost/assert.hpp>
+#include <boost/capy/cond.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -209,7 +209,7 @@ inline diagnostics create_connect_diagnostics(error_code connect_ec, const diagn
         auto& res_impl = access::get_impl(res);
         const auto& connect_diag_impl = access::get_impl(connect_diag);
 
-        if (connect_ec == asio::error::operation_aborted)
+        if (connect_ec == capy::cond::canceled)
         {
             // operation_aborted in this context means timeout
             res_impl.msg = "Last connection attempt timed out";
