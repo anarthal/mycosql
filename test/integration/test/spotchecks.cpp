@@ -10,568 +10,382 @@
 #include <boost/mysql/client_errc.hpp>
 #include <boost/mysql/column_type.hpp>
 #include <boost/mysql/common_server_errc.hpp>
-#include <boost/mysql/connect_params.hpp>
+#include <boost/mysql/error_code.hpp>
 #include <boost/mysql/execution_state.hpp>
 #include <boost/mysql/pipeline.hpp>
 #include <boost/mysql/results.hpp>
-#include <boost/mysql/ssl_mode.hpp>
-#include <boost/mysql/statement.hpp>
-#include <boost/mysql/string_view.hpp>
-#include <boost/mysql/tcp.hpp>
+#include <boost/mysql/static_execution_state.hpp>
+#include <boost/mysql/static_results.hpp>
 
-#include <boost/core/span.hpp>
-#include <boost/optional/optional.hpp>
-#include <boost/test/data/test_case.hpp>
-#include <boost/test/unit_test.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/core/lightweight_test.hpp>
 
 #include <array>
 #include <cstddef>
+#include <span>
+#include <vector>
 
+#include "test_common/assert_range_equals.hpp"
 #include "test_common/create_basic.hpp"
+#include "test_common/create_diagnostics.hpp"
 #include "test_common/printing.hpp"
+#include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
+#include "test_common/validate_string_contains.hpp"
 #include "test_integration/any_connection_fixture.hpp"
 #include "test_integration/connect_params_builder.hpp"
 #include "test_integration/metadata_validator.hpp"
-#include "test_integration/spotchecks_helpers.hpp"
 #include "test_integration/static_rows.hpp"
-#include "test_integration/tcp_connection_fixture.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
-namespace asio = boost::asio;
-using boost::test_tools::per_element;
-
-// These tests aim to cover the 4 overloads we have for each network function,
-// both for the old templated connection and for any_connection.
-// A success and an error case is included for each function.
+namespace capy = boost::capy;
 
 namespace {
 
-BOOST_AUTO_TEST_SUITE(test_spotchecks)
-
-// Functions for each connection type
-static auto fns_connection = network_functions_connection::all();
-static auto fns_any = network_functions_any::all();
-
-// Simplify defining test cases involving both connection types
-// The resulting test case gets the fixture (fix) and the network functions (fn) as args
-#define BOOST_MYSQL_SPOTCHECK_TEST(name)                    \
-    template <class FixtureType>                            \
-    void do_##name(FixtureType& fix);                       \
-    BOOST_DATA_TEST_CASE(name##_connection, fns_connection) \
-    {                                                       \
-        netfn_fixture_connection fix{sample};               \
-        do_##name(fix);                                     \
-    }                                                       \
-    BOOST_DATA_TEST_CASE(name##_any, fns_any)               \
-    {                                                       \
-        netfn_fixture_any fix{sample};                      \
-        do_##name(fix);                                     \
-    }                                                       \
-    template <class FixtureType>                            \
-    void do_##name(FixtureType& fix)
-
-// prepare statement
-BOOST_MYSQL_SPOTCHECK_TEST(prepare_statement_success)
+// prepare_statement error
+capy::task<void> test_prepare_statement_error()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
-    // Call the function
-    statement stmt = fix.net.prepare_statement(fix.conn, "SELECT * FROM empty_table WHERE id IN (?, ?)")
-                         .get();
+    validate_err(
+        co_await conn.prepare_statement("SELECT * FROM bad_table WHERE id IN (?, ?)"),
+        common_server_errc::er_no_such_table,
+        create_server_diag("Table 'boost_mysql_integtests.bad_table' doesn't exist")
+    );
+}
 
-    // Validate the result
-    BOOST_TEST_REQUIRE(stmt.valid());
-    BOOST_TEST(stmt.id() > 0u);
-    BOOST_TEST(stmt.num_params() == 2u);
+// execute error
+capy::task<void> test_execute_error()
+{
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
-    // It can be executed
     results result;
-    fix.net.execute_statement(fix.conn, stmt.bind(10, 20), result).validate_no_error();
-    BOOST_TEST(result.rows().empty());
+    auto [ec, diag] = co_await conn.execute("SELECT field_varchar, field_bad FROM one_row_table", result);
+    BOOST_TEST_EQ(ec, error_code(common_server_errc::er_bad_field_error));
+    validate_string_contains(diag.server_message(), {"unknown column", "field_bad"});
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(prepare_statement_error)
+// start_execution
+capy::task<void> test_start_execution_success()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    conn.set_meta_mode(metadata_mode::full);
+    co_await checked_connect(conn);
 
-    // Call the function
-    fix.net.prepare_statement(fix.conn, "SELECT * FROM bad_table WHERE id IN (?, ?)")
-        .validate_error(
-            common_server_errc::er_no_such_table,
-            "Table 'boost_mysql_integtests.bad_table' doesn't exist"
-        );
-}
-
-// execute
-BOOST_MYSQL_SPOTCHECK_TEST(execute_success)
-{
-    // Setup
-    fix.connect();
-
-    // Call the function
-    results result;
-    fix.net.execute_query(fix.conn, "SELECT 'hello', 42", result).validate_no_error();
-
-    // Check results
-    BOOST_TEST(result.rows().size() == 1u);
-    BOOST_TEST(result.rows()[0] == makerow("hello", 42), per_element());
-    BOOST_TEST(result.meta().size() == 2u);
-}
-
-BOOST_MYSQL_SPOTCHECK_TEST(execute_error)
-{
-    // Setup
-    fix.connect();
-
-    // Call the function
-    results result;
-    fix.net.execute_query(fix.conn, "SELECT field_varchar, field_bad FROM one_row_table", result)
-        .validate_error_contains(common_server_errc::er_bad_field_error, {"unknown column", "field_bad"});
-}
-
-// Start execution
-BOOST_MYSQL_SPOTCHECK_TEST(start_execution_success)
-{
-    // Setup
-    fix.connect();
-
-    // Call the function
     execution_state st;
-    fix.net.start_execution(fix.conn, "SELECT * FROM empty_table", st).validate_no_error();
+    validate_ok(co_await conn.start_execution("SELECT * FROM empty_table", st));
 
-    // Check results
     BOOST_TEST(st.should_read_rows());
     validate_2fields_meta(st.meta(), "empty_table");
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(start_execution_error)
+capy::task<void> test_start_execution_error()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
-    // Call the function
     execution_state st;
-    fix.net.start_execution(fix.conn, "SELECT field_varchar, field_bad FROM one_row_table", st)
-        .validate_error_contains(common_server_errc::er_bad_field_error, {"unknown column", "field_bad"});
+    auto [ec, diag] = co_await conn.start_execution("SELECT field_varchar, field_bad FROM one_row_table", st);
+    BOOST_TEST_EQ(ec, error_code(common_server_errc::er_bad_field_error));
+    validate_string_contains(diag.server_message(), {"unknown column", "field_bad"});
 }
 
-// Close statement
-BOOST_MYSQL_SPOTCHECK_TEST(close_statement_success)
+// close_statement
+capy::task<void> test_close_statement_success()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Prepare a statement
-    statement stmt = fix.net.prepare_statement(fix.conn, "SELECT * FROM empty_table WHERE id IN (?, ?)")
-                         .get();
+    auto stmt = validate_ok(co_await conn.prepare_statement("SELECT * FROM empty_table WHERE id IN (?, ?)"));
 
     // Close the statement
-    fix.net.close_statement(fix.conn, stmt).validate_no_error();
+    validate_ok(co_await conn.close_statement(stmt));
 
     // The statement is no longer valid
     results result;
-    fix.net.execute_statement(fix.conn, stmt.bind(1, 2), result).validate_any_error();
+    BOOST_TEST((co_await conn.execute(stmt.bind(1, 2), result)).ec);
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(close_statement_error)
+capy::task<void> test_close_statement_error()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Prepare a statement
-    statement stmt = fix.net.prepare_statement(fix.conn, "SELECT * FROM empty_table WHERE id IN (?, ?)")
-                         .get();
+    auto stmt = validate_ok(co_await conn.prepare_statement("SELECT * FROM empty_table WHERE id IN (?, ?)"));
 
     // Close the connection
-    fix.net.close(fix.conn).validate_no_error();
+    validate_ok(co_await conn.close());
 
     // Close the statement fails, as it requires communication with the server
-    fix.net.close_statement(fix.conn, stmt).validate_error(client_errc::not_connected);
+    validate_err(co_await conn.close_statement(stmt), client_errc::not_connected);
 }
 
-// Read resultset head
-BOOST_MYSQL_SPOTCHECK_TEST(read_resultset_head_success)
+// read_resultset_head
+capy::task<void> test_read_resultset_head_success()
 {
-    // Setup
-    fix.connect(connect_params_builder().multi_queries(true));
+    any_connection conn{co_await capy::this_coro::executor};
+    conn.set_meta_mode(metadata_mode::full);
+    validate_ok(co_await conn.connect(connect_params_builder().multi_queries(true).build()));
 
-    // Generate an execution state
+    // Generate an execution state with two resultsets
     execution_state st;
-    fix.net.start_execution(fix.conn, "SELECT 4.2e0; SELECT * FROM empty_table", st).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.start_execution("SELECT 4.2e0; SELECT * FROM empty_table", st));
+    BOOST_TEST(st.should_read_rows());
 
     // Read the 1st resultset
-    auto rws = fix.net.read_some_rows(fix.conn, st).get();
-    BOOST_TEST_REQUIRE(st.should_read_head());
-    BOOST_TEST(st.meta()[0].type() == column_type::double_);
-    BOOST_TEST(rws == makerows(1, 4.2), per_element());
+    auto rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_TEST(st.should_read_head());
+    BOOST_TEST_EQ(st.meta()[0].type(), column_type::double_);
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(1, 4.2));
 
     // Read head
-    fix.net.read_resultset_head(fix.conn, st).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.read_resultset_head(st));
+    BOOST_TEST(st.should_read_rows());
     validate_2fields_meta(st.meta(), "empty_table");
 
     // Reading head again does nothing
-    fix.net.read_resultset_head(fix.conn, st).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.read_resultset_head(st));
+    BOOST_TEST(st.should_read_rows());
     validate_2fields_meta(st.meta(), "empty_table");
 
     // We can read rows now
-    rws = fix.net.read_some_rows(fix.conn, st).get();
-    BOOST_TEST(rws == rows(), per_element());
+    rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, rows());
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(read_resultset_head_error)
+capy::task<void> test_read_resultset_head_error()
 {
-    // Setup
-    fix.connect(connect_params_builder().multi_queries(true));
+    any_connection conn{co_await capy::this_coro::executor};
+    validate_ok(co_await conn.connect(connect_params_builder().multi_queries(true).build()));
 
     // Generate an execution state
     execution_state st;
-    fix.net.start_execution(fix.conn, "SELECT * FROM empty_table; SELECT bad_field FROM one_row_table", st)
-        .validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(
+        co_await conn.start_execution("SELECT * FROM empty_table; SELECT bad_field FROM one_row_table", st)
+    );
+    BOOST_TEST(st.should_read_rows());
 
     // Read the OK packet to finish 1st resultset
-    fix.net.read_some_rows(fix.conn, st).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_head());
+    validate_ok(co_await conn.read_some_rows(st));
+    BOOST_TEST(st.should_read_head());
 
     // Read head for the 2nd resultset. This one contains an error, which is detected when reading head.
-    fix.net.read_resultset_head(fix.conn, st)
-        .validate_error(common_server_errc::er_bad_field_error, "Unknown column 'bad_field' in 'field list'");
+    validate_err(
+        co_await conn.read_resultset_head(st),
+        common_server_errc::er_bad_field_error,
+        create_server_diag("Unknown column 'bad_field' in 'field list'")
+    );
 }
 
-// Read some rows
-BOOST_MYSQL_SPOTCHECK_TEST(read_some_rows_success)
+// read_some_rows
+capy::task<void> test_read_some_rows_success()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Generate an execution state
     execution_state st;
-    fix.net.start_execution(fix.conn, "SELECT * FROM one_row_table", st).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.start_execution("SELECT * FROM one_row_table", st));
+    BOOST_TEST(st.should_read_rows());
 
     // Read once. st may or may not be complete, depending
     // on how the buffer reallocated memory
-    auto rows = fix.net.read_some_rows(fix.conn, st).get();
-    BOOST_TEST((rows == makerows(2, 1, "f0")));
+    auto rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(2, 1, "f0"));
 
     // Reading again should complete st
-    rows = fix.net.read_some_rows(fix.conn, st).get();
-    BOOST_TEST(rows.empty());
-    BOOST_TEST_REQUIRE(st.complete());
-    BOOST_TEST(st.affected_rows() == 0u);
-    BOOST_TEST(st.warning_count() == 0u);
-    BOOST_TEST(st.last_insert_id() == 0u);
-    BOOST_TEST(st.info() == "");
+    rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, rows());
+    BOOST_TEST(st.complete());
+    BOOST_TEST_EQ(st.affected_rows(), 0u);
+    BOOST_TEST_EQ(st.warning_count(), 0u);
+    BOOST_TEST_EQ(st.last_insert_id(), 0u);
+    BOOST_TEST_EQ(st.info(), "");
 
     // Reading again does nothing
-    rows = fix.net.read_some_rows(fix.conn, st).get();
-    BOOST_TEST(rows.empty());
-    BOOST_TEST_REQUIRE(st.complete());
-    BOOST_TEST(st.affected_rows() == 0u);
-    BOOST_TEST(st.warning_count() == 0u);
-    BOOST_TEST(st.last_insert_id() == 0u);
-    BOOST_TEST(st.info() == "");
+    rws = validate_ok(co_await conn.read_some_rows(st));
+    BOOST_MYSQL_TEST_RANGE_EQ(rws, rows());
+    BOOST_TEST(st.complete());
+    BOOST_TEST_EQ(st.affected_rows(), 0u);
+    BOOST_TEST_EQ(st.warning_count(), 0u);
+    BOOST_TEST_EQ(st.last_insert_id(), 0u);
+    BOOST_TEST_EQ(st.info(), "");
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(read_some_rows_error)
+capy::task<void> test_read_some_rows_error()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Generate an execution state
     execution_state st;
-    fix.net.start_execution(fix.conn, "SELECT * FROM one_row_table", st).validate_no_error();
-    BOOST_TEST_REQUIRE(st.should_read_rows());
+    validate_ok(co_await conn.start_execution("SELECT * FROM one_row_table", st));
+    BOOST_TEST(st.should_read_rows());
 
     // Close the connection
-    fix.net.close(fix.conn).validate_no_error();
+    validate_ok(co_await conn.close());
 
     // Trying to read rows errors
-    fix.net.read_some_rows(fix.conn, st).validate_error(client_errc::not_connected);
+    validate_err(co_await conn.read_some_rows(st), client_errc::not_connected);
 }
 
-// Ping
-BOOST_MYSQL_SPOTCHECK_TEST(ping_success)
+// ping
+capy::task<void> test_ping_success()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
-    // Success
-    fix.net.ping(fix.conn).validate_no_error();
+    validate_ok(co_await conn.ping());
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(ping_error)
+capy::task<void> test_ping_error()
 {
+    any_connection conn{co_await capy::this_coro::executor};
+
     // Pinging an unconnected connection fails
-    fix.net.ping(fix.conn).validate_error(client_errc::not_connected);
+    validate_err(co_await conn.ping(), client_errc::not_connected);
 }
 
-// Reset connection
-BOOST_MYSQL_SPOTCHECK_TEST(reset_connection_success)
+// reset_connection
+capy::task<void> test_reset_connection_success()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Set some variable
     results result;
-    fix.net.execute_query(fix.conn, "SET @myvar = 42", result).validate_no_error();
+    validate_ok(co_await conn.execute("SET @myvar = 42", result));
 
     // Reset connection
-    fix.net.reset_connection(fix.conn).validate_no_error();
+    validate_ok(co_await conn.reset_connection());
 
     // The variable has been reset
-    fix.net.execute_query(fix.conn, "SELECT @myvar", result).validate_no_error();
-    BOOST_TEST(result.rows() == makerows(1, nullptr), per_element());
+    validate_ok(co_await conn.execute("SELECT @myvar", result));
+    BOOST_MYSQL_TEST_RANGE_EQ(result.rows(), makerows(1, nullptr));
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(reset_connection_error)
+capy::task<void> test_reset_connection_error()
 {
+    any_connection conn{co_await capy::this_coro::executor};
+
     // Resetting an unconnected connection fails
-    fix.net.reset_connection(fix.conn).validate_error(client_errc::not_connected);
+    validate_err(co_await conn.reset_connection(), client_errc::not_connected);
 }
 
-// Close connection. There is no way to trigger an error here.
-BOOST_MYSQL_SPOTCHECK_TEST(close_success)
+// close connection
+capy::task<void> test_close_success()
 {
-    // Setup
-    fix.connect();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
     // Close
-    fix.net.close(fix.conn).validate_no_error();
+    validate_ok(co_await conn.close());
 
     // We are no longer able to query
     results result;
-    fix.net.execute_query(fix.conn, "SELECT 1", result).validate_error(client_errc::not_connected);
+    validate_err(co_await conn.execute("SELECT 1", result), client_errc::not_connected);
 }
 
-// Read some rows (static version). This is the only one
-// that is a separate overload.
-#ifdef BOOST_MYSQL_CXX14
-BOOST_MYSQL_SPOTCHECK_TEST(read_some_rows_static_success)
+// read_some_rows (static version)
+capy::task<void> test_read_some_rows_static_success()
 {
-    // Setup
-    fix.connect();
-    static_state_t st;
+    any_connection conn{co_await capy::this_coro::executor};
+    conn.set_meta_mode(metadata_mode::full);
+    co_await checked_connect(conn);
+
+    static_execution_state<row_multifield> st;
 
     // Start
-    fix.net.start_execution_static(fix.conn, "SELECT * FROM multifield_table WHERE id = 1", st)
-        .validate_no_error();
+    validate_ok(co_await conn.start_execution("SELECT * FROM multifield_table WHERE id = 1", st));
     BOOST_TEST(st.should_read_rows());
 
     // Read rows
     std::array<row_multifield, 2> storage;
-    std::size_t num_rows = fix.net.read_some_rows_static(fix.conn, st, storage).get();
-    row_multifield expected_multifield{boost::optional<float>(1.1f), 11, std::string("aaa")};  // MSVC 14.1
-    BOOST_TEST(num_rows == 1u);
+    auto num_rows = validate_ok(co_await conn.read_some_rows(st, std::span<row_multifield>(storage)));
+    row_multifield expected_multifield{boost::optional<float>(1.1f), 11, std::string("aaa")};
+    BOOST_TEST_EQ(num_rows, 1u);
     BOOST_TEST(storage[0] == expected_multifield);
 
     // Finish
-    num_rows = fix.net.read_some_rows_static(fix.conn, st, storage).get();
-    BOOST_TEST(num_rows == 0u);
+    num_rows = validate_ok(co_await conn.read_some_rows(st, std::span<row_multifield>(storage)));
+    BOOST_TEST_EQ(num_rows, 0u);
     BOOST_TEST(st.complete());
 }
 
-BOOST_MYSQL_SPOTCHECK_TEST(read_some_rows_static_error)
+capy::task<void> test_read_some_rows_static_error()
 {
-    // Setup
-    fix.connect(connect_params_builder().multi_queries(true));
-    static_state_t st;
+    any_connection conn{co_await capy::this_coro::executor};
+    validate_ok(co_await conn.connect(connect_params_builder().multi_queries(true).build()));
+
+    static_execution_state<row_multifield> st;
 
     // Start
-    fix.net.start_execution_static(fix.conn, "SELECT * FROM multifield_table WHERE id = 42; SELECT 1", st)
-        .validate_no_error();
+    validate_ok(co_await conn.start_execution("SELECT * FROM multifield_table WHERE id = 42; SELECT 1", st));
     BOOST_TEST(st.should_read_rows());
 
     // No rows matched, so reading rows reads the OK packet. This will report the num resultsets mismatch
     std::array<row_multifield, 2> storage;
-    fix.net.read_some_rows_static(fix.conn, st, storage).validate_error(client_errc::num_resultsets_mismatch);
+    validate_err(
+        co_await conn.read_some_rows(st, std::span<row_multifield>(storage)),
+        client_errc::num_resultsets_mismatch
+    );
 }
-#endif
 
-//
-// functions specific to old connection
-//
-
-// Handshake
-BOOST_DATA_TEST_CASE_F(tcp_connection_fixture, handshake_success, fns_connection)
+// set_character_set
+capy::task<void> test_set_character_set_success()
 {
-    // Setup
-    const network_functions_connection& fn = sample;
-    fn.connect_stream(conn.stream(), get_tcp_endpoint()).validate_no_error_nodiag();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
-    // Call the function
-    fn.handshake(conn, connect_params_builder().build_hparams()).validate_no_error();
+    validate_ok(co_await conn.set_character_set(ascii_charset));
 
-    // The connection is usable
-    fn.ping(conn).validate_no_error();
+    BOOST_TEST_CSTR_EQ(conn.current_character_set()->name, "ascii");
 }
 
-BOOST_DATA_TEST_CASE_F(tcp_connection_fixture, handshake_error, fns_connection)
+capy::task<void> test_set_character_set_error()
 {
-    // Setup
-    const network_functions_connection& fn = sample;
-    fn.connect_stream(conn.stream(), get_tcp_endpoint()).validate_no_error_nodiag();
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
 
-    // Call the function
-    fn.handshake(conn, connect_params_builder().database("bad_db").build_hparams())
-        .validate_error(
-            common_server_errc::er_dbaccess_denied_error,
-            "Access denied for user 'integ_user'@'%' to database 'bad_db'"
-        );
+    validate_err(
+        co_await conn.set_character_set(character_set{"bad_charset", nullptr}),
+        common_server_errc::er_unknown_character_set,
+        create_server_diag("Unknown character set: 'bad_charset'")
+    );
+
+    // The charset was not changed
+    BOOST_TEST_CSTR_EQ(conn.current_character_set()->name, "utf8mb4");
 }
-
-// Connect
-BOOST_DATA_TEST_CASE_F(tcp_connection_fixture, connect_connection_success, fns_connection)
-{
-    // Setup
-    const network_functions_connection& fn = sample;
-
-    // Call the function
-    fn.connect(conn, get_tcp_endpoint(), connect_params_builder().build_hparams()).validate_no_error();
-
-    // The connection is usable
-    fn.ping(conn).validate_no_error();
-}
-
-BOOST_DATA_TEST_CASE_F(tcp_connection_fixture, connect_connection_error, fns_connection)
-{
-    // Setup
-    const network_functions_connection& fn = sample;
-
-    // Call the function
-    fn.connect(conn, get_tcp_endpoint(), connect_params_builder().database("bad_db").build_hparams())
-        .validate_error(
-            common_server_errc::er_dbaccess_denied_error,
-            "Access denied for user 'integ_user'@'%' to database 'bad_db'"
-        );
-}
-
-// Quit. TODO: write a unit test spotcheck for errors
-BOOST_DATA_TEST_CASE_F(tcp_connection_fixture, quit_success, fns_connection)
-{
-    // Setup
-    const network_functions_connection& fn = sample;
-    connect();
-
-    // Quit
-    fn.quit(conn).validate_no_error();
-}
-
-//
-// functions specific to any_connection
-//
-
-// Connect
-BOOST_DATA_TEST_CASE_F(any_connection_fixture, connect_any_success, fns_any)
-{
-    // Setup
-    const network_functions_any& fn = sample;
-
-    // Call the function
-    fn.connect(conn, connect_params_builder().ssl(ssl_mode::require).build()).validate_no_error();
-
-    // The connection is usable
-    fn.ping(conn).validate_no_error();
-
-    // Closing works
-    fn.close(conn).validate_no_error();
-}
-
-BOOST_DATA_TEST_CASE_F(any_connection_fixture, connect_any_error, fns_any)
-{
-    // Setup
-    const network_functions_any& fn = sample;
-
-    // Call the function
-    fn.connect(conn, connect_params_builder().ssl(ssl_mode::require).database("bad_db").build())
-        .validate_error(
-            common_server_errc::er_dbaccess_denied_error,
-            "Access denied for user 'integ_user'@'%' to database 'bad_db'"
-        );
-}
-
-// Set character set
-BOOST_DATA_TEST_CASE_F(any_connection_fixture, set_character_set_success, fns_any)
-{
-    // Setup
-    const network_functions_any& fn = sample;
-    connect();
-
-    // Call the function
-    fn.set_character_set(conn, ascii_charset).validate_no_error();
-
-    // Success
-    BOOST_TEST(conn.current_character_set()->name == "ascii");
-}
-
-BOOST_DATA_TEST_CASE_F(any_connection_fixture, set_character_set_error, fns_any)
-{
-    // Setup
-    const network_functions_any& fn = sample;
-    connect();
-
-    // Call the function
-    fn.set_character_set(conn, character_set{"bad_charset", nullptr})
-        .validate_error(common_server_errc::er_unknown_character_set, "Unknown character set: 'bad_charset'");
-
-    // Success
-    BOOST_TEST(conn.current_character_set()->name == "utf8mb4");
-}
-
-// Run pipeline
-BOOST_DATA_TEST_CASE_F(any_connection_fixture, run_pipeline_success, fns_any)
-{
-    // Setup
-    const network_functions_any& fn = sample;
-    pipeline_request req;
-    req.add_set_character_set(ascii_charset).add_execute("SET @myvar = 42").add_execute("SELECT @myvar");
-    std::vector<stage_response> res;
-    connect();
-
-    // Run the function
-    fn.run_pipeline(conn, req, res).validate_no_error();
-
-    // Success
-    BOOST_TEST(conn.current_character_set().value() == ascii_charset);
-    BOOST_TEST_REQUIRE(res.size() == 3u);
-    BOOST_TEST(res.at(0).error() == error_code());
-    BOOST_TEST(res.at(0).diag() == diagnostics());
-    BOOST_TEST(res.at(1).as_results().rows() == rows(), per_element());
-    BOOST_TEST(res.at(2).as_results().rows() == makerows(1, 42), per_element());
-}
-
-BOOST_DATA_TEST_CASE_F(any_connection_fixture, run_pipeline_error, fns_any)
-{
-    // Setup
-    const network_functions_any& fn = sample;
-    pipeline_request req;
-    req.add_execute("SET @myvar = 42")
-        .add_prepare_statement("SELECT * FROM bad_table")
-        .add_execute("SELECT @myvar");
-    std::vector<stage_response> res;
-    connect();
-
-    // Run the function
-    fn.run_pipeline(conn, req, res)
-        .validate_error(
-            common_server_errc::er_no_such_table,
-            "Table 'boost_mysql_integtests.bad_table' doesn't exist"
-        );
-
-    // Stages 0 and 2 were executed successfully
-    BOOST_TEST(res.size() == 3u);
-    BOOST_TEST(res[0].as_results().rows() == rows(), per_element());
-    BOOST_TEST(res[1].error() == common_server_errc::er_no_such_table);
-    BOOST_TEST(res[1].diag() == create_server_diag("Table 'boost_mysql_integtests.bad_table' doesn't exist"));
-    BOOST_TEST(res[2].as_results().rows() == makerows(1, 42), per_element());
-}
-
-BOOST_AUTO_TEST_SUITE_END()  // test_spotchecks
 
 }  // namespace
+
+int main()
+{
+    run_coro(test_prepare_statement_error());
+    run_coro(test_execute_error());
+    run_coro(test_start_execution_success());
+    run_coro(test_start_execution_error());
+    run_coro(test_close_statement_success());
+    run_coro(test_close_statement_error());
+    run_coro(test_read_resultset_head_success());
+    run_coro(test_read_resultset_head_error());
+    run_coro(test_read_some_rows_success());
+    run_coro(test_read_some_rows_error());
+    run_coro(test_ping_success());
+    run_coro(test_ping_error());
+    run_coro(test_reset_connection_success());
+    run_coro(test_reset_connection_error());
+    run_coro(test_close_success());
+    run_coro(test_read_some_rows_static_success());
+    run_coro(test_read_some_rows_static_error());
+    run_coro(test_set_character_set_success());
+    run_coro(test_set_character_set_error());
+
+    return boost::report_errors();
+}

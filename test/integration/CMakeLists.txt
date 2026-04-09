@@ -23,7 +23,7 @@ function(make_test cpp_name)
     add_test(NAME ${target_name} COMMAND ${target_name})
 endfunction()
 
-# make_test(spotchecks)
+make_test(spotchecks)
 make_test(execution_requests)
 make_test(crud)
 make_test(handshake)
