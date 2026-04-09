@@ -14,11 +14,14 @@
 #include <boost/mysql/ssl_mode.hpp>
 #include <boost/mysql/with_params.hpp>
 
+#include <boost/capy/error.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/task.hpp>
+#include <boost/capy/timeout.hpp>
 #include <boost/capy/when_all.hpp>
 #include <boost/core/lightweight_test.hpp>
 
+#include <chrono>
 #include <string>
 
 #include "test_common/assert_range_equals.hpp"
@@ -33,6 +36,7 @@
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
+using namespace std::chrono_literals;
 namespace capy = boost::capy;
 
 namespace {
@@ -229,12 +233,17 @@ capy::task<void> test_using_non_connected_connection()
     validate_err(co_await conn.ping(), client_errc::not_connected);
 }
 
-// TODO
-// Spotcheck: cancellations (e.g. via when_any) work properly
-// capy::task<void> test_cancellations()
-// {
-//     // TODO
-// }
+// Spotcheck: cancellations (e.g. via timeout) work properly
+capy::task<void> test_cancellations()
+{
+    // Setup
+    any_connection conn{co_await capy::this_coro::executor};
+    co_await checked_connect(conn);
+
+    // Launch a long-running query with a very short timeout
+    results r;
+    validate_err(co_await capy::timeout(conn.execute("DO SLEEP(60)", r), 1ms), capy::error::timeout);
+}
 
 // Spotcheck: attempting to run an async op in an engaged connection fails without UB
 capy::task<void> test_op_in_progress_execute()
@@ -323,6 +332,7 @@ int main()
     run_coro(test_default_max_buffer_size_success());
     run_coro(test_default_max_buffer_size_error());
     run_coro(test_using_non_connected_connection());
+    run_coro(test_cancellations());
     run_coro(test_op_in_progress_execute());
     // run_coro(test_op_in_progress_connect());
     run_coro(test_double_close());
