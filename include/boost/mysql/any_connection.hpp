@@ -197,7 +197,7 @@ public:
     /**
      * \brief Move constructor.
      */
-    any_connection(any_connection&& other) noexcept = default;
+    any_connection(any_connection&& other) noexcept;
 
     /**
      * \brief Move assignment.

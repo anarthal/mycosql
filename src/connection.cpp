@@ -44,6 +44,8 @@ any_connection::any_connection(capy::execution_context& ctx, any_connection_para
     });
 }
 
+any_connection::any_connection(any_connection&& other) noexcept = default;
+
 any_connection& any_connection::operator=(any_connection&& rhs) noexcept = default;
 any_connection::~any_connection() = default;
 
