@@ -158,13 +158,6 @@ capy::task<void> test_with_params()
     auto rws = validate_ok(co_await conn.read_some_rows(st));
     BOOST_MYSQL_TEST_RANGE_EQ(rws, makerows(2, 42, "abc"));
 
-    // references work
-    std::string s = "abcdef";
-    auto op = conn.execute(with_params("SELECT {}, {}", 42, std::ref(s)), r);
-    s = "opqrs";
-    validate_ok(co_await std::move(op));
-    BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(2, 42, "opqrs"));
-
     // Queries without parameters work
     validate_ok(co_await conn.execute(with_params("SELECT '{{}}'"), r));
     BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "{}"));

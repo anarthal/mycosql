@@ -12,11 +12,14 @@
 
 #include <iterator>
 
-#define BOOST_MYSQL_TEST_RANGE_EQ(r1, r2)                                                          \
-    {                                                                                              \
-        auto&& r1ref = r1;                                                                         \
-        auto&& r2ref = r2;                                                                         \
-        BOOST_TEST_ALL_EQ(std::begin(r1ref), std::end(r1ref), std::begin(r2ref), std::end(r2ref)); \
-    }
+#define BOOST_MYSQL_TEST_RANGE_EQ(r1, r2) \
+    [&](auto&& r1ref_, auto&& r2ref_) {   \
+        return BOOST_TEST_ALL_EQ(         \
+            std::begin(r1ref_),           \
+            std::end(r1ref_),             \
+            std::begin(r2ref_),           \
+            std::end(r2ref_)              \
+        );                                \
+    }(r1, r2)
 
 #endif
