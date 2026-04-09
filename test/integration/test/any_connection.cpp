@@ -283,28 +283,34 @@ capy::task<void> test_op_in_progress_execute()
     validate_ok(co_await c2.execute("SELECT 1", r1));
 }
 
-// TODO: recover this
-// BOOST_FIXTURE_TEST_CASE(op_in_progress_connect, any_connection_fixture)
-// {
-//     // Launch a connect op
-//     const auto params = connect_params_builder().build();
-//     auto connect_result = conn.async_connect(params, as_netresult);
+capy::task<void> test_op_in_progress_connect()
+{
+    // Setup
+    any_connection conn{co_await capy::this_coro::executor};
 
-//     // While in progress, launch another one, with different params.
-//     // This fails with the expected error
-//     conn.async_connect(
-//             connect_params_builder().set_tcp("bad", 1000).credentials("bad_username",
-//             "bad_password").build(), as_netresult
-//     )
-//         .validate_error(client_errc::operation_in_progress);
+    auto res = co_await capy::when_all(
+        // Launch a task that connects the connection
+        [&] -> capy::io_task<> {
+            validate_ok(co_await conn.connect(connect_params_builder().disable_ssl().build()));
+            co_return {};
+        }(),
 
-//     // The initial operation succeeds
-//     std::move(connect_result).validate_no_error();
+        // While in progress, launch another one that attempts another connection attempt.
+        // This should fail because of the in-progress connect
+        [&] -> capy::io_task<> {
+            const auto params = connect_params_builder()
+                                    .set_tcp("bad", 1000)
+                                    .credentials("bad_username", "bad_password")
+                                    .build();
+            validate_err(co_await conn.connect(params), client_errc::operation_in_progress);
+            co_return {};
+        }()
+    );
+    BOOST_TEST_NOT(res.ec);
 
-//     // The connection is usable
-//     results r;
-//     conn.async_execute("SELECT 1", r, as_netresult).validate_no_error();
-// }
+    // The connection is usable
+    validate_ok(co_await conn.ping());
+}
 
 // Double close is safe
 capy::task<void> test_double_close()
@@ -334,7 +340,7 @@ int main()
     run_coro(test_using_non_connected_connection());
     run_coro(test_cancellations());
     run_coro(test_op_in_progress_execute());
-    // run_coro(test_op_in_progress_connect());
+    run_coro(test_op_in_progress_connect());
     run_coro(test_double_close());
 
     return boost::report_errors();
