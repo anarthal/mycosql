@@ -12,6 +12,7 @@
  * protocol. Table definitions must match those in db_setup.sql
  */
 
+#include <boost/mysql/any_connection.hpp>
 #include <boost/mysql/blob_view.hpp>
 #include <boost/mysql/character_set.hpp>
 #include <boost/mysql/column_type.hpp>
@@ -27,8 +28,11 @@
 #include <boost/mysql/rows_view.hpp>
 #include <boost/mysql/sequence.hpp>
 #include <boost/mysql/static_results.hpp>
-#include <boost/mysql/tcp.hpp>
 
+#include <boost/assert/source_location.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/core/lightweight_test.hpp>
 #include <boost/describe/class.hpp>
 #include <boost/describe/members.hpp>
 #include <boost/describe/modifiers.hpp>
@@ -37,7 +41,6 @@
 #include <boost/none.hpp>
 #include <boost/none_t.hpp>
 #include <boost/optional/optional.hpp>
-#include <boost/test/unit_test.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -48,9 +51,11 @@
 #include <type_traits>
 #include <vector>
 
+#include "test_common/assert_range_equals.hpp"
 #include "test_common/create_basic.hpp"
-#include "test_common/network_result.hpp"
 #include "test_common/printing.hpp"
+#include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
 #include "test_integration/any_connection_fixture.hpp"
 #include "test_integration/connect_params_builder.hpp"
 #include "test_integration/metadata_validator.hpp"
@@ -58,12 +63,9 @@
 
 using namespace boost::mysql::test;
 using namespace boost::mysql;
+namespace capy = boost::capy;
 using boost::none;
 using boost::optional;
-
-BOOST_AUTO_TEST_SUITE(test_database_types)
-
-#ifdef BOOST_MYSQL_CXX14
 
 // operator<< doesn't work for blob (vector<unsigned char>) or time (chrono::duration<...>)
 template <class T, class = typename std::enable_if<boost::describe::has_describe_members<T>::value>::type>
@@ -77,8 +79,6 @@ std::ostream& operator<<(std::ostream& os, const T& v)
 }
 using boost::describe::operators::operator==;
 
-#endif
-
 // Helpers
 using flagsvec = std::vector<meta_validator::flag_getter>;
 
@@ -88,25 +88,28 @@ const flagsvec no_flags{};
 
 constexpr format_options opts{utf8mb4_charset, true};
 
-struct database_types_fixture : any_connection_fixture
+capy::task<any_connection> setup(boost::source_location loc = BOOST_CURRENT_LOCATION)
 {
-    database_types_fixture()
-    {
-        // Connect
-        connect(connect_params_builder().multi_queries(true).build());
+    // Create the connection
+    any_connection conn{co_await capy::this_coro::executor};
+    conn.set_meta_mode(metadata_mode::full);
 
-        // Sets the time_zone to a well known value, so we can deterministically read TIMESTAMPs
-        // Sets also sql_mode to allow invalid dates
-        results result;
-        conn.async_execute(
-                "SET session time_zone = '+02:00'; "
-                "SET session sql_mode = 'ALLOW_INVALID_DATES'",
-                result,
-                as_netresult
+    // Connect
+    validate_ok(co_await conn.connect(connect_params_builder().disable_ssl().multi_queries(true).build()));
+
+    // Sets the time_zone to a well known value, so we can deterministically read TIMESTAMPs
+    // Sets also sql_mode to allow invalid dates
+    results result;
+    validate_ok(
+        co_await conn.execute(
+            "SET session time_zone = '+02:00'; "
+            "SET session sql_mode = 'ALLOW_INVALID_DATES'",
+            result
         )
-            .validate_no_error();
-    }
-};
+    );
+
+    co_return std::move(conn);
+}
 
 struct table_base
 {
@@ -128,7 +131,8 @@ struct table_base
     }
 
     virtual ~table_base() {}
-    virtual void select_static(any_connection& conn) = 0;
+
+    virtual capy::task<> select_static(any_connection& conn) const = 0;
 
     void add_meta(
         std::string field,
@@ -150,7 +154,7 @@ struct table_base
         });
 
         // Compare
-        BOOST_TEST(actual == expected, boost::test_tools::per_element());
+        BOOST_MYSQL_TEST_RANGE_EQ(actual, expected);
     }
 
     std::string select_sql() const { return format_sql(opts, "SELECT * FROM {:i} ORDER BY id", name); }
@@ -179,7 +183,7 @@ T convert_none(T v) noexcept
 std::nullptr_t convert_none(boost::none_t) { return nullptr; }
 
 template <class StaticRow>
-class table : public table_base
+class table final : public table_base
 {
     std::vector<StaticRow> static_rows_;
 
@@ -194,12 +198,11 @@ public:
         rws.emplace_back(makerow(id, convert_none(args)...));
     }
 
-#ifdef BOOST_MYSQL_CXX14
-    void select_static(any_connection& conn) override
+    capy::task<> select_static(any_connection& conn) const override
     {
         // Execute the query
         static_results<StaticRow> result;
-        conn.async_execute(select_sql(), result, as_netresult).validate_no_error();
+        validate_ok(co_await conn.execute(select_sql(), result));
 
         // Validate metadata
         validate_meta(result.meta(), metas);
@@ -209,11 +212,8 @@ public:
         std::sort(expected.begin(), expected.end(), [](const StaticRow& r1, const StaticRow& r2) {
             return r1.id < r2.id;
         });
-        BOOST_TEST(result.rows() == expected, boost::test_tools::per_element());
+        BOOST_MYSQL_TEST_RANGE_EQ(result.rows(), expected);
     }
-#else
-    void select_static(any_connection&) override {}
-#endif
 };
 
 template <class StaticRow>
@@ -941,109 +941,130 @@ const std::vector<table_ptr>& all_tables()
     return res;
 }
 
-BOOST_FIXTURE_TEST_CASE(query_read, database_types_fixture)
+capy::task<> test_query_read(const table_base& table)
+{
+    auto conn = co_await setup();
+
+    // Execute the query
+    results result;
+    validate_ok(co_await conn.execute(table.select_sql(), result));
+
+    // Validate the received contents
+    validate_meta(result.meta(), table.metas);
+    table.validate_rows(result.rows());
+}
+
+capy::task<> test_sql_format_query_write(const table_base& table)
+{
+    auto conn = co_await setup();
+    co_await checked_start_transaction(conn);
+
+    // Remove all contents from the table
+    results result;
+    validate_ok(co_await conn.execute(table.delete_sql(), result));
+
+    // Insert all the contents again
+    validate_ok(co_await conn.execute(table.insert_sql(), result));
+
+    // Query them again and verify the insertion was okay
+    validate_ok(co_await conn.execute(table.select_sql(), result));
+    validate_meta(result.meta(), table.metas);
+    table.validate_rows(result.rows());
+}
+
+capy::task<> test_format_query_write(const table_base& table)
+{
+    auto conn = co_await setup();
+    co_await checked_start_transaction(conn);
+
+    // Remove all contents from the table
+    results result;
+    validate_ok(co_await conn.execute(table.delete_sql(), result));
+
+    // Insert all the contents again
+    validate_ok(co_await conn.execute(table.insert_sql(), result));
+
+    // Query them again and verify the insertion was okay
+    validate_ok(co_await conn.execute(table.select_sql(), result));
+    validate_meta(result.meta(), table.metas);
+    table.validate_rows(result.rows());
+}
+
+capy::task<> test_statement_read(const table_base& table)
+{
+    auto conn = co_await setup();
+
+    // Prepare the statement
+    auto stmt = validate_ok(co_await conn.prepare_statement(table.select_sql()));
+
+    // Execute it with the provided parameters
+    results result;
+    validate_ok(co_await conn.execute(stmt.bind(), result));
+
+    // Validate the received contents
+    validate_meta(result.meta(), table.metas);
+    table.validate_rows(result.rows());
+}
+
+capy::task<> test_statement_write(const table_base& table)
+{
+    auto conn = co_await setup();
+    co_await checked_start_transaction(conn);
+
+    // Prepare the statements
+    auto insert_stmt = validate_ok(co_await conn.prepare_statement(table.insert_sql_stmt()));
+    auto query_stmt = validate_ok(co_await conn.prepare_statement(table.select_sql()));
+
+    // Remove all contents from the table
+    results result;
+    validate_ok(co_await conn.execute(table.delete_sql(), result));
+
+    // Insert all the contents again
+    for (const auto& row : table.rws)
+    {
+        validate_ok(co_await conn.execute(insert_stmt.bind(row.begin(), row.end()), result));
+    }
+
+    // Query them again and verify the insertion was okay
+    validate_ok(co_await conn.execute(query_stmt.bind(), result));
+    validate_meta(result.meta(), table.metas);
+    table.validate_rows(result.rows());
+}
+
+capy::task<> test_static_interface(const table_base& table)
+{
+    auto conn = co_await setup();
+
+    // All the test is type-specific
+    co_await table.select_static(conn);
+}
+
+capy::task<> test_main()
 {
     for (const auto& table : all_tables())
     {
-        BOOST_TEST_CONTEXT(table->name)
-        {
-            // Execute the query
-            results result;
-            conn.async_execute(table->select_sql(), result, as_netresult).validate_no_error();
+        std::cerr << "Running test case test_query_read: " << table->name << std::endl;
+        co_await test_query_read(*table);
 
-            // Validate the received contents
-            validate_meta(result.meta(), table->metas);
-            table->validate_rows(result.rows());
-        }
+        std::cerr << "Running test case test_sql_format_query_write: " << table->name << std::endl;
+        co_await test_sql_format_query_write(*table);
+
+        std::cerr << "Running test case test_format_query_write: " << table->name << std::endl;
+        co_await test_format_query_write(*table);
+
+        std::cerr << "Running test case test_statement_read: " << table->name << std::endl;
+        co_await test_statement_read(*table);
+
+        std::cerr << "Running test case test_statement_write: " << table->name << std::endl;
+        co_await test_statement_write(*table);
+
+        std::cerr << "Running test case test_static_interface: " << table->name << std::endl;
+        co_await test_static_interface(*table);
     }
 }
 
-BOOST_FIXTURE_TEST_CASE(sql_format_query_write, database_types_fixture)
+int main()
 {
-    start_transaction();
-
-    for (const auto& table : all_tables())
-    {
-        BOOST_TEST_CONTEXT(table->name)
-        {
-            // Remove all contents from the table
-            results result;
-            conn.async_execute(table->delete_sql(), result, as_netresult).validate_no_error();
-
-            // Insert all the contents again
-            conn.async_execute(table->insert_sql(), result, as_netresult).validate_no_error();
-
-            // Query them again and verify the insertion was okay
-            conn.async_execute(table->select_sql(), result, as_netresult).validate_no_error();
-            validate_meta(result.meta(), table->metas);
-            table->validate_rows(result.rows());
-        }
-    }
+    run_coro(test_main());
+    return boost::report_errors();
 }
-
-BOOST_FIXTURE_TEST_CASE(statement_read, database_types_fixture)
-{
-    for (const auto& table : all_tables())
-    {
-        BOOST_TEST_CONTEXT(table->name)
-        {
-            // Prepare the statement
-            auto stmt = conn.async_prepare_statement(table->select_sql(), as_netresult).get();
-
-            // Execute it with the provided parameters
-            results result;
-            conn.async_execute(stmt.bind(), result, as_netresult).validate_no_error();
-
-            // Validate the received contents
-            validate_meta(result.meta(), table->metas);
-            table->validate_rows(result.rows());
-        }
-    }
-}
-
-BOOST_FIXTURE_TEST_CASE(statement_write, database_types_fixture)
-{
-    start_transaction();
-
-    for (const auto& table : all_tables())
-    {
-        BOOST_TEST_CONTEXT(table->name)
-        {
-            // Prepare the statements
-            auto insert_stmt = conn.async_prepare_statement(table->insert_sql_stmt(), as_netresult).get();
-            auto query_stmt = conn.async_prepare_statement(table->select_sql(), as_netresult).get();
-
-            // Remove all contents from the table
-            results result;
-            conn.async_execute(table->delete_sql(), result, as_netresult).validate_no_error();
-
-            // Insert all the contents again
-            for (const auto& row : table->rws)
-            {
-                conn.async_execute(insert_stmt.bind(row.begin(), row.end()), result, as_netresult)
-                    .validate_no_error();
-            }
-
-            // Query them again and verify the insertion was okay
-            conn.async_execute(query_stmt.bind(), result, as_netresult).validate_no_error();
-            validate_meta(result.meta(), table->metas);
-            table->validate_rows(result.rows());
-        }
-    }
-}
-
-#ifdef BOOST_MYSQL_CXX14
-BOOST_FIXTURE_TEST_CASE(static_interface, database_types_fixture)
-{
-    for (const auto& table : all_tables())
-    {
-        BOOST_TEST_CONTEXT(table->name)
-        {
-            // All the test is type-specific
-            table->select_static(conn);
-        }
-    }
-}
-#endif
-
-BOOST_AUTO_TEST_SUITE_END()  // test_database_types
