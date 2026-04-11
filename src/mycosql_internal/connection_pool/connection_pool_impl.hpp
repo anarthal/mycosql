@@ -18,6 +18,7 @@
 
 #include <boost/mysql/detail/config.hpp>
 
+#include <boost/capy/error.hpp>
 #include <boost/capy/ex/async_event.hpp>
 #include <boost/capy/ex/execution_context.hpp>
 #include <boost/capy/ex/executor_ref.hpp>
@@ -179,7 +180,7 @@ public:
 
         // Done
         run_env_ = nullptr;
-        co_return {};
+        co_return {capy::error::canceled};
     }
 
     capy::io_task<> with_connection_success(

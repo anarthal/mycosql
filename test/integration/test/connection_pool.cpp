@@ -452,6 +452,24 @@ capy::task<> test_with_connection_before_run()
     BOOST_TEST_EQ(res.index(), 2);
 }
 
+// Cancelling run() returns the appropriate error
+capy::task<> test_cancel_run_result()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
+
+    // Wrap pool.run() to capture its return value after cancellation
+    auto res = co_await capy::when_any(
+        [&] -> capy::io_task<> {
+            validate_err(co_await pool.run(), capy::error::canceled);
+            co_return {};
+        }(),
+        capy::ready()
+    );
+
+    // ready() finished first, cancelling run()
+    BOOST_TEST_EQ(res.index(), 2);
+}
+
 // Cancelling run cancels pending connection requests
 capy::task<> test_cancel_run_pending_request()
 {
@@ -839,6 +857,7 @@ int main()
     run_coro(test_connections_created_if_required());
     run_coro(test_connections_created_if_requests_gt_pending());
     run_coro(test_connection_upper_limit());
+    run_coro(test_cancel_run_result());
     run_coro(test_cancel_run_pending_request());
 
     return boost::report_errors();
