@@ -14,6 +14,7 @@
 #include <boost/mysql/results.hpp>
 #include <boost/mysql/ssl_mode.hpp>
 
+#include <boost/assert/source_location.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/capy/task.hpp>
@@ -26,6 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <iostream>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -246,77 +248,62 @@ capy::task<> test_user_function_error_dont_reset()
     BOOST_TEST_EQ(res.index(), 2);
 }
 
-// // pooled_connection destructor is equivalent to return_connection with reset
-// BOOST_FIXTURE_TEST_CASE(pooled_connection_destructor, fixture)
-// {
-//     // Create a connection pool with max_size 1, so the same connection gets always returned
-//     connection_pool pool(ctx, create_pool_params(1));
-//     auto run_result = pool.async_run(as_netresult);
+// Pooled connections use utf8mb4
+capy::task<> validate_charset(any_connection& conn, boost::source_location loc = BOOST_CURRENT_LOCATION)
+{
+    // The connection knows it's using utf8mb4
+    bool ok = BOOST_TEST_CSTR_EQ(conn.current_character_set()->name, "utf8mb4");
+    ok &= BOOST_TEST_CSTR_EQ(conn.format_opts()->charset.name, "utf8mb4");
 
-//     {
-//         // Get a connection
-//         auto conn = pool.async_get_connection(diag, as_netresult).get();
+    // The connection is actually using utf8mb4
+    results r;
+    validate_ok(
+        co_await conn
+            .execute("SELECT @@character_set_client, @@character_set_connection, @@character_set_results", r)
+    );
+    ok &= BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(3, "utf8mb4", "utf8mb4", "utf8mb4"));
 
-//         // Alter session state
-//         BOOST_TEST_REQUIRE(conn.valid());
-//         conn->async_execute("SET @myvar = 'abc'", r, as_netresult).validate_no_error();
-//     }
+    if (!ok)
+        std::cerr << "  Called from " << loc << std::endl;
+}
 
-//     // Get the same connection again
-//     auto conn = pool.async_get_connection(diag, as_netresult).get();
+capy::task<> test_charset()
+{
+    // Create a pool with max_size 1, so the same connection gets always returned
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-//     // The same connection is returned, but session state has been cleared
-//     BOOST_TEST_REQUIRE(conn.valid());
-//     conn->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-//     BOOST_TEST(r.rows() == makerows(1, nullptr), per_element());
+    // Run the pool and the test
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Get a connection and check its charset
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                co_await validate_charset(conn);
+                co_return {};
+            })
+        );
 
-//     // Cleanup the pool
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
-// }
+        // The connection will have been reset at this point. Retrieve it again and check
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                co_await validate_charset(conn);
+                co_return dont_reset;
+            })
+        );
 
-// // Pooled connections use utf8mb4
-// static void validate_charset(any_connection& conn)
-// {
-//     // The connection knows its using utf8mb4
-//     BOOST_TEST(conn.current_character_set()->name == "utf8mb4");
-//     BOOST_TEST(conn.format_opts()->charset.name == "utf8mb4");
+        // Returning without reset doesn't change the character set
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                co_await validate_charset(conn);
+                co_return {};
+            })
+        );
 
-//     // The connection is actually using utf8mb4
-//     results r;
-//     conn.async_execute(
-//             "SELECT @@character_set_client, @@character_set_connection, @@character_set_results",
-//             r,
-//             as_netresult
-//     )
-//         .validate_no_error();
-//     BOOST_TEST(r.rows() == makerows(3, "utf8mb4", "utf8mb4", "utf8mb4"), per_element());
-// }
+        co_return {};
+    }());
 
-// BOOST_FIXTURE_TEST_CASE(charset, fixture)
-// {
-//     // Create and run the pool
-//     connection_pool pool(ctx, create_pool_params(1));
-//     auto run_result = pool.async_run(as_netresult);
-
-//     // Get a connection
-//     auto conn = pool.async_get_connection(diag, as_netresult).get();
-//     validate_charset(conn.get());
-
-//     // Return the connection and retrieve it again
-//     conn = pooled_connection();
-//     conn = pool.async_get_connection(diag, as_netresult).get();
-//     validate_charset(conn.get());
-
-//     // Return the connection without reset and retrieve it again
-//     conn.return_without_reset();
-//     conn = pool.async_get_connection(diag, as_netresult).get();
-//     validate_charset(conn.get());
-
-//     // Cleanup the pool
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
-// }
+    // The main task finished first, and there were no fatal errors
+    BOOST_TEST_EQ(res.index(), 2);
+}
 
 // BOOST_FIXTURE_TEST_CASE(connections_created_if_required, fixture)
 // {
@@ -816,6 +803,7 @@ int main()
     run_coro(test_return_without_reset());
     run_coro(test_user_function_error());
     run_coro(test_user_function_error_dont_reset());
+    run_coro(test_charset());
 
     return boost::report_errors();
 }
