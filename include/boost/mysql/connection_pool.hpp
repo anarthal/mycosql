@@ -30,11 +30,10 @@ namespace detail {
 class basic_pool_impl;
 }
 
-// TODO: rework this
-struct pooled_connection
+enum class with_connection_result
 {
-    any_connection* conn;
-    bool return_without_reset{};
+    done,  // Must come first, so it's what you get when value-initializing
+    dont_reset,
 };
 
 /**
@@ -312,7 +311,9 @@ public:
      */
     capy::io_task<> run();
 
-    capy::io_task<diagnostics> with_connection(compat::function_ref<capy::io_task<>(pooled_connection&)>);
+    capy::io_task<diagnostics> with_connection(
+        compat::function_ref<capy::io_task<with_connection_result>(any_connection&)>
+    );
 };
 
 }  // namespace mysql

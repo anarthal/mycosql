@@ -5,6 +5,7 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
+#include <boost/mysql/any_connection.hpp>
 #include <boost/mysql/connection_pool.hpp>
 #include <boost/mysql/diagnostics.hpp>
 
@@ -28,7 +29,7 @@ connection_pool::~connection_pool() = default;
 capy::io_task<> connection_pool::run() { return impl_->run(); }
 
 capy::io_task<diagnostics> connection_pool::with_connection(
-    compat::function_ref<capy::io_task<>(pooled_connection&)> fn
+    compat::function_ref<capy::io_task<with_connection_result>(any_connection&)> fn
 )
 {
     return impl_->with_connection(fn);

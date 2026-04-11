@@ -180,25 +180,24 @@ public:
 
     capy::io_task<> with_connection_success(
         connection_node& node,
-        compat::function_ref<capy::io_task<>(pooled_connection&)> fn
+        compat::function_ref<capy::io_task<with_connection_result>(any_connection&)> fn
     )
     {
-        // Create a proxy object
-        pooled_connection conn{&node.connection(), false};
-
         // Run the user function
-        auto [ec] = co_await fn(conn);
+        auto [ec, res] = co_await fn(node.connection());
 
         // Notify the connection task.
         // TODO: I *think* we could save some notifications here
-        node.mark_as_collectable(!conn.return_without_reset);
+        node.mark_as_collectable(res != with_connection_result::dont_reset);
         node.notify_collectable();
 
         // Done
         co_return {ec};
     }
 
-    capy::io_task<diagnostics> with_connection(compat::function_ref<capy::io_task<>(pooled_connection&)> fn)
+    capy::io_task<diagnostics> with_connection(
+        compat::function_ref<capy::io_task<with_connection_result>(any_connection&)> fn
+    )
     {
         // This loop guards us against possible race conditions
         // between waiting on the pending request timer and getting the
