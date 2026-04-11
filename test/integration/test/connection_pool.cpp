@@ -498,6 +498,39 @@ capy::task<> test_cancel_with_connection_result()
     BOOST_TEST_EQ(res_outer.index(), 2);
 }
 
+// Cancelling with_connection while the user function is running propagates cancellation to it
+capy::task<> test_cancel_with_connection_during_user_function()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
+    capy::async_event connection_taken;
+
+    auto res_outer = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Wait until we get the connection, then trigger a cancellation
+        auto res = co_await capy::when_any(
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                // Notify the event, so we can get cancelled
+                connection_taken.set();
+
+                // This long-running operation should get cancelled
+                results r;
+                auto [ec, diag] = co_await conn.execute("DO SLEEP(60)", r);
+                BOOST_TEST(
+                    ec
+                );  // TODO: this might be std operation_aborted or capy cancelled. Check with error condition
+                co_return {};
+            }),
+            connection_taken.wait()
+        );
+
+        // wait() finished first, cancelling with_connection and the user function
+        BOOST_TEST_EQ(res.index(), 2);
+
+        co_return {};
+    }());
+
+    BOOST_TEST_EQ(res_outer.index(), 2);
+}
+
 // Cancelling run() returns the appropriate error
 capy::task<> test_cancel_run_result()
 {
@@ -692,6 +725,7 @@ int main()
     run_coro(test_with_connection_before_run());
     run_coro(test_tls());
     run_coro(test_zero_timeouts());
+    run_coro(test_cancel_with_connection_during_user_function());
     run_coro(test_cancel_with_connection_result());
     run_coro(test_cancel_run_connection_in_use());
     run_coro(test_invalid_params());
