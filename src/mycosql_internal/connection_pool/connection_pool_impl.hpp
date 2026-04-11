@@ -30,6 +30,7 @@
 #include <boost/capy/when_any.hpp>
 #include <boost/compat/function_ref.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <list>
 #include <stop_token>
@@ -165,6 +166,9 @@ public:
 
         // Deliver the cancel notification to the child tasks
         cancel_ev_.set();
+
+        // Prevent any further waits in with_connection, since no more connection will be available
+        shared_st_.idle_connections_cv.expires_at((std::chrono::steady_clock::time_point::min)());
 
         // Wait for all connection tasks to exit. We need to replace the stop token so this has any effect
         co_await capy::run(std::stop_token())([this] -> capy::task<> {

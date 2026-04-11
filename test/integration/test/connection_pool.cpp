@@ -17,6 +17,7 @@
 #include <boost/assert/source_location.hpp>
 #include <boost/capy/delay.hpp>
 #include <boost/capy/error.hpp>
+#include <boost/capy/ex/immediate.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/capy/task.hpp>
@@ -410,7 +411,7 @@ capy::task<> test_connection_upper_limit()
 }
 
 // If a connection is requested before the pool is fully running, it waits and succeeds
-capy::task<> test_get_connection_before_run()
+capy::task<> test_with_connection_before_run()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
     std::uint64_t id1 = 0, id2 = 0;
@@ -451,35 +452,33 @@ capy::task<> test_get_connection_before_run()
     BOOST_TEST_EQ(res.index(), 2);
 }
 
-// BOOST_FIXTURE_TEST_CASE(cancel_run, fixture)
-// {
-//     // Construct a pool and run it
-//     connection_pool pool(ctx, create_pool_params());
-//     auto run_result = pool.async_run(as_netresult);
+// Cancelling run cancels pending connection requests
+capy::task<> test_cancel_run_pending_request()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-//     // Get a connection
-//     auto conn = pool.async_get_connection(diag, as_netresult).get();
+    auto res = co_await capy::when_all(
+        // Run the pool but cancel it immediately, way before the connections are ready
+        [&] -> capy::io_task<> {
+            auto res = co_await capy::when_any(pool.run(), capy::ready());
+            BOOST_TEST_EQ(res.index(), 2);  // 'ready' finished first
+            co_return {};
+        }(),
 
-//     // Cancel. This will make run() return
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
+        // Request a connection. Will get cancelled because the pool is no longer running
+        [&] -> capy::io_task<> {
+            validate_err(
+                co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                    co_return {};
+                }),
+                client_errc::pool_cancelled
+            );
+            co_return {};
+        }()
+    );
 
-//     // Cancel again does nothing
-//     pool.cancel();
-// }
-
-// // If the pool is cancelled before calling run, cancel still has effect
-// BOOST_FIXTURE_TEST_CASE(cancel_before_run, fixture)
-// {
-//     // Create a pool
-//     connection_pool pool(ctx, create_pool_params());
-
-//     // Cancel
-//     pool.cancel();
-
-//     // Run returns immediately
-//     pool.async_run(as_netresult).validate_no_error_nodiag();
-// }
+    BOOST_TEST_NOT(res.ec);
+}
 
 // BOOST_DATA_TEST_CASE_F(fixture, cancel_get_connection, data::make({false, true}))
 // {
@@ -840,7 +839,7 @@ int main()
     run_coro(test_connections_created_if_required());
     run_coro(test_connections_created_if_requests_gt_pending());
     run_coro(test_connection_upper_limit());
-    run_coro(test_get_connection_before_run());
+    run_coro(test_cancel_run_pending_request());
 
     return boost::report_errors();
 }
