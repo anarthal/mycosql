@@ -482,7 +482,7 @@ capy::task<> test_cancel_with_connection_result()
                     co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
                         co_return {};
                     }),
-                    client_errc::no_connection_available
+                    capy::error::canceled
                 );
                 co_return {};
             }(),

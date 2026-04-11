@@ -216,21 +216,11 @@ public:
             }
             else if ((co_await capy::this_coro::stop_token).stop_requested())
             {
-                // TODO: this doesn't seem to work well with Capy's timeout().
-                // Is this really useful anymore? maybe go down the debug logging path (like in Redis?)
-                // The operation was cancelled. Try to provide diagnostics
-                if (state_ == state_t::initial)
-                {
-                    // The operation failed because the pool is not running
-                    co_return {error_code(client_errc::pool_not_running), {}};
-                }
-                else
-                {
-                    co_return {
-                        error_code(client_errc::no_connection_available),
-                        shared_st_.last_connect_diag
-                    };
-                }
+                // We were cancelled
+                co_return {capy::error::canceled, {}};
+
+                // TODO: do something useful with shared_st_.last_connect_diag
+                // maybe go down the debug logging path (like in Redis?)
             }
 
             // Try to get a connection
