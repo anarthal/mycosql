@@ -5,11 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#include <boost/mysql/pfr.hpp>
-
-#include <boost/asio/awaitable.hpp>
-#if defined(BOOST_ASIO_HAS_CO_AWAIT) && BOOST_PFR_CORE_NAME_ENABLED
-
 //[example_tutorial_static_interface
 
 /**
@@ -25,25 +20,27 @@
  * can get by running db_setup.sql.
  */
 
+#include <boost/mysql/any_address.hpp>
 #include <boost/mysql/any_connection.hpp>
-#include <boost/mysql/error_with_diagnostics.hpp>
+#include <boost/mysql/connect_params.hpp>
+#include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/pfr.hpp>
 #include <boost/mysql/static_results.hpp>
 #include <boost/mysql/with_params.hpp>
 
-#include <boost/asio/awaitable.hpp>
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/this_coro.hpp>
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/corosio/io_context.hpp>
 
 #include <cstdint>
 #include <exception>
 #include <iostream>
 #include <string>
-#include <string_view>
 
 namespace mysql = boost::mysql;
-namespace asio = boost::asio;
+namespace corosio = boost::corosio;
+namespace capy = boost::capy;
 
 //[tutorial_static_fn
 void print_employee(std::string_view first_name, std::string_view last_name)
@@ -63,26 +60,31 @@ struct employee
 };
 //]
 
-asio::awaitable<void> coro_main(
-    std::string_view server_hostname,
-    std::string_view username,
-    std::string_view password,
+capy::task<> main_impl(
+    std::string server_hostname,
+    std::string username,
+    std::string password,
     std::int64_t employee_id
 )
 {
     // Represents a connection to the MySQL server.
     // The connection will use the same executor as the coroutine
-    mysql::any_connection conn(co_await asio::this_coro::executor);
+    mysql::any_connection conn(co_await capy::this_coro::executor);
 
     // The hostname, username, password and database to use.
-    mysql::connect_params params;
-    params.server_address.emplace_host_and_port(std::string(server_hostname));
-    params.username = username;
-    params.password = password;
-    params.database = "boost_mysql_examples";
+    mysql::connect_params params{
+        .server_address = mysql::host_and_port(std::move(server_hostname)),
+        .username = std::move(username),
+        .password = std::move(password),
+        .database = "boost_mysql_examples",
+    };
 
     // Connect to the server
-    co_await conn.async_connect(params);
+    if (auto [ec, diag] = co_await conn.connect(params); ec)
+    {
+        std::cerr << "Error connecting: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     //[tutorial_static_execute
     // Using static_results will parse the result of our query
@@ -94,10 +96,15 @@ asio::awaitable<void> coro_main(
 
     // Execute the query with the given parameters, performing the required
     // escaping to prevent SQL injection.
-    co_await conn.async_execute(
-        mysql::with_params("SELECT first_name, last_name FROM employee WHERE id = {}", employee_id),
-        result
-    );
+    if (auto [ec, diag] = co_await conn.execute(
+            mysql::with_params("SELECT first_name, last_name FROM employee WHERE id = {}", employee_id),
+            result
+        );
+        ec)
+    {
+        std::cerr << "Error executing query: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
     //]
 
     //[tutorial_static_results
@@ -115,10 +122,14 @@ asio::awaitable<void> coro_main(
     //]
 
     // Close the connection
-    co_await conn.async_close();
+    if (auto [ec, diag] = co_await conn.close(); ec)
+    {
+        std::cerr << "Error closing connection: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 }
 
-void main_impl(int argc, char** argv)
+int main(int argc, char** argv)
 {
     if (argc != 5)
     {
@@ -126,65 +137,29 @@ void main_impl(int argc, char** argv)
         exit(1);
     }
 
-    // The execution context, required to run I/O operations.
-    asio::io_context ctx;
+    // The I/O context, required to run I/O operations.
+    corosio::io_context ctx;
 
-    // Enqueue the coroutine for execution.
-    asio::co_spawn(
-        // The execution context where the coroutine will run
-        ctx,
-
-        // The coroutine to run. This must be a function taking no arguments
-        // and returning an asio::awaitable<T>
-        [argv] { return coro_main(argv[3], argv[1], argv[2], std::stoi(argv[4])); },
-
-        // Callback to run when the coroutine completes.
-        // If any exception is thrown in the coroutine body, propagate it to terminate the program.
-        [](std::exception_ptr ptr) {
-            if (ptr)
+    // Launch the coroutine. If main_impl throws an exception,
+    // the error handler logs it and exits.
+    capy::run_async(
+        ctx.get_executor(),
+        []() {},
+        [](std::exception_ptr exc) {
+            try
             {
-                std::rethrow_exception(ptr);
+                std::rethrow_exception(exc);
             }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+            }
+            exit(1);
         }
-    );
+    )(main_impl(argv[3], argv[1], argv[2], std::stoi(argv[4])));
 
-    // Calling run will actually execute the coroutine until completion
+    // Run until the coroutine completes
     ctx.run();
 }
 
-int main(int argc, char** argv)
-{
-    try
-    {
-        main_impl(argc, argv);
-    }
-    catch (const mysql::error_with_diagnostics& err)
-    {
-        // Some errors include additional diagnostics, like server-provided error messages.
-        // Security note: diagnostics::server_message may contain user-supplied values (e.g. the
-        // field value that caused the error) and is encoded using to the connection's character set
-        // (UTF-8 by default). Treat is as untrusted input.
-        std::cerr << "Error: " << err.what() << '\n'
-                  << "Server diagnostics: " << err.get_diagnostics().server_message() << std::endl;
-        return 1;
-    }
-    catch (const std::exception& err)
-    {
-        std::cerr << "Error: " << err.what() << std::endl;
-        return 1;
-    }
-}
-
 //]
-
-#else
-
-#include <iostream>
-
-int main()
-{
-    std::cout << "Sorry, your compiler doesn't have the required capabilities to run this example"
-              << std::endl;
-}
-
-#endif
