@@ -86,9 +86,16 @@ int main(int argc, char** argv)
     capy::run_async(
         ctx.get_executor(),
         []() {},
-        [&](std::exception_ptr exc) {
-            if (exc)
-                std::rethrow_exception(exc); 
+        [](std::exception_ptr exc) {
+            try
+            {
+                std::rethrow_exception(exc);
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+            }
+            exit(1);
         }
     )(main_impl(argv[3], argv[1], argv[2]));
 
