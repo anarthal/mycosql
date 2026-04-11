@@ -42,6 +42,11 @@ inline void validate_ok(const capy::io_result<diagnostics>& r, source_location l
     validate_ok_impl(r.ec, r.get<1>(), loc);
 }
 
+inline void validate_ok(const capy::io_result<>& r, source_location loc = BOOST_CURRENT_LOCATION)
+{
+    validate_ok_impl(r.ec, {}, loc);
+}
+
 template <class T>
 T validate_ok(capy::io_result<diagnostics, T>&& r, source_location loc = BOOST_CURRENT_LOCATION)
 {

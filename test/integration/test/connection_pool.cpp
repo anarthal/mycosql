@@ -15,6 +15,7 @@
 #include <boost/mysql/ssl_mode.hpp>
 
 #include <boost/assert/source_location.hpp>
+#include <boost/capy/delay.hpp>
 #include <boost/capy/error.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/io_task.hpp>
@@ -408,31 +409,47 @@ capy::task<> test_connection_upper_limit()
     BOOST_TEST_EQ(res.index(), 2);
 }
 
-// // If a connection is requested before calling run, we wait
-// BOOST_DATA_TEST_CASE_F(fixture, get_connection_before_run, data::make({false, true}))
-// {
-//     auto params = create_pool_params(151);
-//     params.thread_safe = sample;
-//     connection_pool pool(ctx, std::move(params));
+// If a connection is requested before the pool is fully running, it waits and succeeds
+capy::task<> test_get_connection_before_run()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
+    std::uint64_t id1 = 0, id2 = 0;
 
-//     // Get some connections before calling run
-//     auto getconn1_result = pool.async_get_connection(diag, as_netresult);
-//     auto getconn2_result = pool.async_get_connection(diag, as_netresult);
+    auto res = co_await capy::when_any(
+        // Run the pool after a small delay, so the connection requests arrive first
+        [&] -> capy::io_task<> {
+            validate_ok(co_await capy::delay(1ms));
+            validate_ok(co_await pool.run());
+            co_return {};
+        }(),
 
-//     // Call run
-//     auto run_result = pool.async_run(as_netresult);
+        // Immediately request for connections
+        [&] -> capy::io_task<> {
+            auto [ec, diag1, diag2] = co_await capy::when_all(
+                pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                    results r;
+                    validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                    id1 = r.rows().at(0).at(0).as_uint64();
+                    co_return {};
+                }),
+                pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                    results r;
+                    validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                    id2 = r.rows().at(0).at(0).as_uint64();
+                    co_return {};
+                })
+            );
+            BOOST_TEST_NOT(ec);
 
-//     // Success
-//     auto conn1 = std::move(getconn1_result).get();
-//     auto conn2 = std::move(getconn2_result).get();
+            // They're different connections
+            BOOST_TEST_NE(id1, id2);
 
-//     // They're different connections
-//     BOOST_TEST(get_connection_id(conn1.get()) != get_connection_id(conn2.get()));
+            co_return {};
+        }()
+    );
 
-//     // Cleanup the pool
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
-// }
+    BOOST_TEST_EQ(res.index(), 2);
+}
 
 // BOOST_FIXTURE_TEST_CASE(cancel_run, fixture)
 // {
@@ -823,6 +840,7 @@ int main()
     run_coro(test_connections_created_if_required());
     run_coro(test_connections_created_if_requests_gt_pending());
     run_coro(test_connection_upper_limit());
+    run_coro(test_get_connection_before_run());
 
     return boost::report_errors();
 }
