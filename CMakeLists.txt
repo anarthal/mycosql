@@ -80,10 +80,6 @@ target_include_directories(boost_mycosql PUBLIC include)
 target_include_directories(boost_mycosql PRIVATE src)
 target_compile_features(boost_mycosql PUBLIC cxx_std_20)
 
-# TODO: remove
-add_executable(mycosql_example example/1_tutorial/1_sync.cpp)
-target_link_libraries(mycosql_example PRIVATE Boost::mycosql)
-
 # Don't run integration testing unless explicitly requested, since these require a running MySQL server
 option(BOOST_MYSQL_INTEGRATION_TESTS OFF "Whether to build and run integration tests or not")
 mark_as_advanced(BOOST_MYSQL_INTEGRATION_TESTS)
@@ -106,10 +102,10 @@ if(BUILD_TESTING)
     # Tests
     add_subdirectory(test)
     
-    # # All examples require a real server to run
-    # if (BOOST_MYSQL_INTEGRATION_TESTS)
-    #     add_subdirectory(example)
-    # endif()
+    # All examples require a real server to run
+    if (BOOST_MYSQL_INTEGRATION_TESTS)
+        add_subdirectory(example)
+    endif()
 endif()
 
 # if (BOOST_MYSQL_BENCH)
