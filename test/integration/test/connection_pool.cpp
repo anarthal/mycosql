@@ -472,12 +472,40 @@ capy::task<> test_with_connection_after_cancel()
     );
 }
 
+// Cancelling with_connection returns the appropriate error
+capy::task<> test_cancel_with_connection_result()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
+
+    auto res_outer = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        auto res = co_await capy::when_any(
+            [&] -> capy::io_task<> {
+                validate_err(
+                    co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                        co_return {};
+                    }),
+                    client_errc::no_connection_available
+                );
+                co_return {};
+            }(),
+            capy::ready()
+        );
+
+        // ready() finished first, cancelling with_connection()
+        BOOST_TEST_EQ(res.index(), 2);
+
+        co_return {};
+    }());
+
+    BOOST_TEST_EQ(res_outer.index(), 2);
+}
+
 // Cancelling run() returns the appropriate error
 capy::task<> test_cancel_run_result()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-    // Wrap pool.run() to capture its return value after cancellation
+    // Causes immediate cancellation of pool.run(), but doesn't swallow its return value
     auto res = co_await capy::when_any(
         [&] -> capy::io_task<> {
             validate_err(co_await pool.run(), capy::error::canceled);
@@ -633,6 +661,7 @@ int main()
     run_coro(test_with_connection_before_run());
     run_coro(test_tls());
     run_coro(test_zero_timeouts());
+    run_coro(test_cancel_with_connection_result());
     run_coro(test_invalid_params());
 
     return boost::report_errors();
