@@ -124,10 +124,12 @@ capy::task<> test_with_connection()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
     // Run the pool and the test
+    bool called1 = false, called2 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Get a connection and alter session state
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 results r;
                 validate_ok(co_await conn.execute("SET @myvar = 'abc'", r));
                 co_return {};
@@ -138,6 +140,7 @@ capy::task<> test_with_connection()
         // The same connection is returned, but session state has been cleared
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 results r;
                 validate_ok(co_await conn.execute("SELECT @myvar", r));
                 BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, nullptr));
@@ -150,6 +153,8 @@ capy::task<> test_with_connection()
 
     // The main task finished first, and there were no fatal errors
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // The connection gets returned without being reset
@@ -159,10 +164,12 @@ capy::task<> test_return_without_reset()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
     // Run the pool and the test
+    bool called1 = false, called2 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Get a connection and alter session state, returning without reset
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 results r;
                 validate_ok(co_await conn.execute("SET @myvar = 'abc'", r));
                 co_return dont_reset;
@@ -173,6 +180,7 @@ capy::task<> test_return_without_reset()
         // No reset has been issued, so session state is preserved
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 results r;
                 validate_ok(co_await conn.execute("SELECT @myvar", r));
                 BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "abc"));
@@ -185,6 +193,8 @@ capy::task<> test_return_without_reset()
 
     // The main task finished first, and there were no fatal errors
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // The user function returns an error, which should be propagated
@@ -194,10 +204,12 @@ capy::task<> test_user_function_error()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
     // Run the pool and the test
+    bool called1 = false, called2 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // The user function returns an error, which gets propagated by with_connection
         validate_err(
             co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                called1 = true;
                 co_return with_connection_result(client_errc::wrong_num_params);
             }),
             client_errc::wrong_num_params
@@ -206,6 +218,7 @@ capy::task<> test_user_function_error()
         // The connection has been returned to the pool and is usable
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 validate_ok(co_await conn.ping());
                 co_return {};
             })
@@ -216,6 +229,8 @@ capy::task<> test_user_function_error()
 
     // The main task finished first, and there were no fatal errors
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // The user function returns an error with dont_reset
@@ -225,10 +240,12 @@ capy::task<> test_user_function_error_dont_reset()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
     // Run the pool and the test
+    bool called1 = false, called2 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Alter session state and return with an error and dont_reset
         validate_err(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 results r;
                 validate_ok(co_await conn.execute("SET @myvar = 'abc'", r));
                 co_return with_connection_result(client_errc::wrong_num_params, false);
@@ -239,6 +256,7 @@ capy::task<> test_user_function_error_dont_reset()
         // The connection was returned without reset, so session state is preserved
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 results r;
                 validate_ok(co_await conn.execute("SELECT @myvar", r));
                 BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "abc"));
@@ -251,6 +269,8 @@ capy::task<> test_user_function_error_dont_reset()
 
     // The main task finished first, and there were no fatal errors
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // Pooled connections use utf8mb4
@@ -278,10 +298,12 @@ capy::task<> test_charset()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
     // Run the pool and the test
+    bool called1 = false, called2 = false, called3 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Get a connection and check its charset
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 co_await validate_charset(conn);
                 co_return {};
             })
@@ -290,6 +312,7 @@ capy::task<> test_charset()
         // The connection will have been reset at this point. Retrieve it again and check
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 co_await validate_charset(conn);
                 co_return dont_reset;
             })
@@ -298,6 +321,7 @@ capy::task<> test_charset()
         // Returning without reset doesn't change the character set
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called3 = true;
                 co_await validate_charset(conn);
                 co_return {};
             })
@@ -308,6 +332,9 @@ capy::task<> test_charset()
 
     // The main task finished first, and there were no fatal errors
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
+    BOOST_TEST(called3);
 }
 
 // When all connections are in use, new ones are created
@@ -315,12 +342,14 @@ capy::task<> test_connections_created_if_required()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
+    bool called1 = false, called2 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Hold two connections simultaneously using when_all.
         // Since the first one is in use, the pool must create a second one.
         // They are different connections, and maintain their separate connection state
         auto [ec, diag1, diag2] = co_await capy::when_all(
             pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 results r;
                 validate_ok(co_await conn.execute("SET @myvar = '1'", r));
                 validate_ok(co_await conn.execute("SELECT @myvar", r));
@@ -328,6 +357,7 @@ capy::task<> test_connections_created_if_required()
                 co_return {};
             }),
             pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 results r;
                 validate_ok(co_await conn.execute("SET @myvar = '2'", r));
                 validate_ok(co_await conn.execute("SELECT @myvar", r));
@@ -341,6 +371,8 @@ capy::task<> test_connections_created_if_required()
     }());
 
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // Regression check: https://github.com/boostorg/mysql/issues/395
@@ -351,22 +383,26 @@ capy::task<> test_connections_created_if_requests_gt_pending()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
     std::uint64_t id1 = 0, id2 = 0, id3 = 0;
 
+    bool called1 = false, called2 = false, called3 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Request 3 connections in parallel
         auto [ec, diag1, diag2, diag3] = co_await capy::when_all(
             pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 results r;
                 validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
                 id1 = r.rows().at(0).at(0).as_uint64();
                 co_return {};
             }),
             pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 results r;
                 validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
                 id2 = r.rows().at(0).at(0).as_uint64();
                 co_return {};
             }),
             pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called3 = true;
                 results r;
                 validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
                 id3 = r.rows().at(0).at(0).as_uint64();
@@ -383,6 +419,9 @@ capy::task<> test_connections_created_if_requests_gt_pending()
     }());
 
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
+    BOOST_TEST(called3);
 }
 
 // The pool respects max_size: getting a connection when all are in use times out
@@ -390,12 +429,16 @@ capy::task<> test_connection_upper_limit()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
+    bool outer_called = false;
+    bool inner_called = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         validate_ok(co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+            outer_called = true;
             // We're holding the only connection. Trying to get another should time out.
             validate_err(
                 co_await capy::timeout(
                     pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                        inner_called = true;
                         co_return {};
                     }),
                     1ms
@@ -408,6 +451,8 @@ capy::task<> test_connection_upper_limit()
     }());
 
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(outer_called);
+    BOOST_TEST_NOT(inner_called);
 }
 
 // If a connection is requested before the pool is fully running, it waits and succeeds
@@ -415,6 +460,7 @@ capy::task<> test_with_connection_before_run()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
+    bool called = false;
     auto res = co_await capy::when_any(
         // Run the pool after a small delay, so the connection requests arrive first
         [&] -> capy::io_task<> {
@@ -428,6 +474,7 @@ capy::task<> test_with_connection_before_run()
             validate_ok(
                 co_await pool.with_connection(
                     [&](any_connection& conn) -> capy::task<with_connection_result> {
+                        called = true;
                         validate_ok(co_await conn.ping());
                         co_return {};
                     }
@@ -438,6 +485,7 @@ capy::task<> test_with_connection_before_run()
     );
 
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called);
 }
 
 // After run() finishes, with_connection fails immediately
@@ -450,12 +498,15 @@ capy::task<> test_with_connection_after_cancel()
     BOOST_TEST_EQ(res.index(), 2);
 
     // Calling with_connection after run has finished fails
+    bool called = false;
     validate_err(
         co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+            called = true;
             co_return {};
         }),
         client_errc::pool_cancelled
     );
+    BOOST_TEST_NOT(called);
 }
 
 // Cancelling with_connection returns the appropriate error
@@ -463,11 +514,13 @@ capy::task<> test_cancel_with_connection_result()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
+    bool called = false;
     auto res_outer = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         auto res = co_await capy::when_any(
             [&] -> capy::io_task<> {
                 validate_err(
                     co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                        called = true;
                         co_return {};
                     }),
                     capy::error::canceled
@@ -484,6 +537,7 @@ capy::task<> test_cancel_with_connection_result()
     }());
 
     BOOST_TEST_EQ(res_outer.index(), 2);
+    BOOST_TEST_NOT(called);
 }
 
 // Cancelling with_connection while the user function is running propagates cancellation to it
@@ -492,10 +546,13 @@ capy::task<> test_cancel_with_connection_during_user_function()
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
     capy::async_event connection_taken;
 
+    bool called = false;
     auto res_outer = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Wait until we get the connection, then trigger a cancellation
         auto res = co_await capy::when_any(
             pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called = true;
+
                 // Notify the event, so we can get cancelled
                 connection_taken.set();
 
@@ -517,6 +574,7 @@ capy::task<> test_cancel_with_connection_during_user_function()
     }());
 
     BOOST_TEST_EQ(res_outer.index(), 2);
+    BOOST_TEST(called);
 }
 
 // Cancelling run() returns the appropriate error
@@ -552,12 +610,15 @@ capy::task<> test_cancel_run_pending_request()
 
         // Request a connection. Will get cancelled because the pool is no longer running
         [&] -> capy::io_task<> {
+            bool called = false;
             validate_err(
                 co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                    called = true;
                     co_return {};
                 }),
                 client_errc::pool_cancelled
             );
+            BOOST_TEST_NOT(called);
             co_return {};
         }()
     );
@@ -570,6 +631,7 @@ capy::task<> test_cancel_run_connection_in_use()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
     capy::async_event connection_taken;
+    bool called = false;
 
     auto res = co_await capy::when_all(
         // Run the pool, and cancel it once a connection has been taken from the pool
@@ -585,6 +647,7 @@ capy::task<> test_cancel_run_connection_in_use()
             validate_ok(
                 co_await pool.with_connection(
                     [&](any_connection& conn) -> capy::task<with_connection_result> {
+                        called = true;
                         connection_taken.set();
                         validate_ok(co_await conn.ping());
                         co_return {};
@@ -596,9 +659,8 @@ capy::task<> test_cancel_run_connection_in_use()
     );
 
     BOOST_TEST_NOT(res.ec);
+    BOOST_TEST(called);
 }
-
-// TODO: add 'called' checks to all callbacks
 
 // TODO: recover when we have UNIX sockets
 // #ifdef BOOST_ASIO_HAS_LOCAL_SOCKETS
@@ -632,9 +694,11 @@ capy::task<> test_tls()
     params.ssl = ssl_mode::require;
     connection_pool pool(co_await capy::this_coro::executor, std::move(params));
 
+    bool called = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called = true;
                 validate_ok(co_await conn.ping());
                 BOOST_TEST(conn.uses_ssl());
                 co_return {};
@@ -644,6 +708,7 @@ capy::task<> test_tls()
     }());
 
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called);
 }
 
 // Spotcheck: the pool can work with zero timeouts
@@ -656,10 +721,12 @@ capy::task<> test_zero_timeouts()
     params.ping_interval = std::chrono::seconds(0);
     connection_pool pool(co_await capy::this_coro::executor, std::move(params));
 
+    bool called1 = false, called2 = false;
     auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
         // Get a connection and check that it works
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
                 validate_ok(co_await conn.ping());
                 co_return {};
             })
@@ -668,6 +735,7 @@ capy::task<> test_zero_timeouts()
         // Check that the reset worked
         validate_ok(
             co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
                 validate_ok(co_await conn.ping());
                 co_return {};
             })
@@ -676,6 +744,8 @@ capy::task<> test_zero_timeouts()
     }());
 
     BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // Constructing a connection_pool with invalid params throws
