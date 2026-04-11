@@ -15,9 +15,11 @@
 #include <boost/mysql/ssl_mode.hpp>
 
 #include <boost/assert/source_location.hpp>
+#include <boost/capy/error.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/io_task.hpp>
 #include <boost/capy/task.hpp>
+#include <boost/capy/timeout.hpp>
 #include <boost/capy/when_all.hpp>
 #include <boost/capy/when_any.hpp>
 #include <boost/core/lightweight_test.hpp>
@@ -42,6 +44,7 @@
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
+using namespace std::chrono_literals;
 namespace capy = boost::capy;
 
 pool_params create_pool_params(std::size_t max_size = 151)
@@ -305,92 +308,105 @@ capy::task<> test_charset()
     BOOST_TEST_EQ(res.index(), 2);
 }
 
-// BOOST_FIXTURE_TEST_CASE(connections_created_if_required, fixture)
-// {
-//     connection_pool pool(ctx, create_pool_params());
-//     auto run_result = pool.async_run(as_netresult);
+// When all connections are in use, new ones are created
+capy::task<> test_connections_created_if_required()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-//     // Get a connection
-//     auto conn1 = pool.async_get_connection(diag, as_netresult).get();
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Hold two connections simultaneously using when_all.
+        // Since the first one is in use, the pool must create a second one.
+        // They are different connections, and maintain their separate connection state
+        auto [ec, diag1, diag2] = co_await capy::when_all(
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = '1'", r));
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "1"));
+                co_return {};
+            }),
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = '2'", r));
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "2"));
+                co_return {};
+            })
+        );
+        BOOST_TEST_NOT(ec);
 
-//     // Check that it works
-//     BOOST_TEST_REQUIRE(conn1.valid());
-//     conn1->async_execute("SET @myvar = '1'", r, as_netresult).validate_no_error();
+        co_return {};
+    }());
 
-//     // Get another connection. This will create a new one, since the first one is in use
-//     auto conn2 = pool.async_get_connection(diag, as_netresult).get();
+    BOOST_TEST_EQ(res.index(), 2);
+}
 
-//     // Check that it works
-//     BOOST_TEST_REQUIRE(conn1.valid());
-//     conn2->async_execute("SET @myvar = '2'", r, as_netresult).validate_no_error();
+// Regression check: https://github.com/boostorg/mysql/issues/395
+// If there are more outstanding connection requests than pending connections,
+// connections are created
+capy::task<> test_connections_created_if_requests_gt_pending()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
+    std::uint64_t id1 = 0, id2 = 0, id3 = 0;
 
-//     // They are different connections
-//     conn1->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-//     BOOST_TEST(r.rows() == makerows(1, "1"), per_element());
-//     conn2->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-//     BOOST_TEST(r.rows() == makerows(1, "2"), per_element());
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Request 3 connections in parallel
+        auto [ec, diag1, diag2, diag3] = co_await capy::when_all(
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                results r;
+                validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                id1 = r.rows().at(0).at(0).as_uint64();
+                co_return {};
+            }),
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                results r;
+                validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                id2 = r.rows().at(0).at(0).as_uint64();
+                co_return {};
+            }),
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                results r;
+                validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                id3 = r.rows().at(0).at(0).as_uint64();
+                co_return {};
+            })
+        );
+        BOOST_TEST_NOT(ec);
 
-//     // Cleanup the pool
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
-// }
+        // They should be different connections
+        BOOST_TEST_NE(id1, id2);
+        BOOST_TEST_NE(id1, id3);
 
-// std::int64_t get_connection_id(any_connection& conn)
-// {
-//     results r;
-//     conn.async_execute("SELECT CONNECTION_ID()", r, as_netresult).validate_no_error();
-//     return r.rows().at(0).at(0).as_uint64();
-// }
+        co_return {};
+    }());
 
-// // Regression check: https://github.com/boostorg/mysql/issues/395
-// // If there are more outstanding connection requests than pending connections,
-// // connections are created
-// BOOST_FIXTURE_TEST_CASE(connections_created_if_requests_gt_pending, fixture)
-// {
-//     connection_pool pool(ctx, create_pool_params());
-//     auto run_result = pool.async_run(as_netresult);
+    BOOST_TEST_EQ(res.index(), 2);
+}
 
-//     // Request several connections in parallel
-//     auto conn1_result = pool.async_get_connection(diag, as_netresult);
-//     auto conn2_result = pool.async_get_connection(diag, as_netresult);
-//     auto conn3_result = pool.async_get_connection(diag, as_netresult);
+// The pool respects max_size: getting a connection when all are in use times out
+capy::task<> test_connection_upper_limit()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-//     // Resolve the requests
-//     auto conn1 = std::move(conn1_result).get();
-//     auto conn2 = std::move(conn2_result).get();
-//     auto conn3 = std::move(conn3_result).get();
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        validate_ok(co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+            // We're holding the only connection. Trying to get another should time out.
+            validate_err(
+                co_await capy::timeout(
+                    pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                        co_return {};
+                    }),
+                    1ms
+                ),
+                capy::error::timeout
+            );
+            co_return {};
+        }));
+        co_return {};
+    }());
 
-//     // They should be different connections
-//     auto conn1_id = get_connection_id(conn1.get());
-//     auto conn2_id = get_connection_id(conn2.get());
-//     auto conn3_id = get_connection_id(conn3.get());
-//     BOOST_TEST(conn1_id != conn2_id);
-//     BOOST_TEST(conn1_id != conn3_id);
-
-//     // Cleanup the pool
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
-// }
-
-// BOOST_FIXTURE_TEST_CASE(connection_upper_limit, fixture)
-// {
-//     connection_pool pool(ctx, create_pool_params(1));
-//     auto run_result = pool.async_run(as_netresult);
-
-//     // Get a connection
-//     auto conn = pool.async_get_connection(diag, as_netresult).get();
-
-//     // Getting another connection will block until one is returned.
-//     // Since we won't return the one we have, the function time outs
-//     pool.async_get_connection(diag, asio::cancel_after(std::chrono::milliseconds(1), asio::deferred))(
-//             as_netresult
-//     )
-//         .validate_error(client_errc::no_connection_available);
-
-//     // Cleanup the pool
-//     pool.cancel();
-//     std::move(run_result).validate_no_error_nodiag();
-// }
+    BOOST_TEST_EQ(res.index(), 2);
+}
 
 // // If a connection is requested before calling run, we wait
 // BOOST_DATA_TEST_CASE_F(fixture, get_connection_before_run, data::make({false, true}))
@@ -804,6 +820,9 @@ int main()
     run_coro(test_user_function_error());
     run_coro(test_user_function_error_dont_reset());
     run_coro(test_charset());
+    run_coro(test_connections_created_if_required());
+    run_coro(test_connections_created_if_requests_gt_pending());
+    run_coro(test_connection_upper_limit());
 
     return boost::report_errors();
 }

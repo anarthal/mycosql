@@ -211,6 +211,8 @@ public:
             }
             else if ((co_await capy::this_coro::stop_token).stop_requested())
             {
+                // TODO: this doesn't seem to work well with Capy's timeout().
+                // Is this really useful anymore? maybe go down the debug logging path (like in Redis?)
                 // The operation was cancelled. Try to provide diagnostics
                 if (state_ == state_t::initial)
                 {
