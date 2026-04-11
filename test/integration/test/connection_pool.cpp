@@ -17,6 +17,7 @@
 #include <boost/assert/source_location.hpp>
 #include <boost/capy/delay.hpp>
 #include <boost/capy/error.hpp>
+#include <boost/capy/ex/async_event.hpp>
 #include <boost/capy/ex/immediate.hpp>
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/io_task.hpp>
@@ -546,6 +547,39 @@ capy::task<> test_cancel_run_pending_request()
     BOOST_TEST_NOT(res.ec);
 }
 
+// Cancelling run() while a connection is in use does not cancel the user function
+capy::task<> test_cancel_run_connection_in_use()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
+    capy::async_event connection_taken;
+
+    auto res = co_await capy::when_all(
+        // Run the pool, and cancel it once a connection has been taken from the pool
+        [&] -> capy::io_task<> {
+            auto run_res = co_await capy::when_any(pool.run(), connection_taken.wait());
+            BOOST_TEST_EQ(run_res.index(), 2);
+            co_return {};
+        }(),
+
+        // Get a connection, notify the other task, and then use the connection.
+        // We should be able to use the connection normally, even with run being cancelled.
+        [&] -> capy::io_task<> {
+            validate_ok(
+                co_await pool.with_connection(
+                    [&](any_connection& conn) -> capy::task<with_connection_result> {
+                        connection_taken.set();
+                        validate_ok(co_await conn.ping());
+                        co_return {};
+                    }
+                )
+            );
+            co_return {};
+        }()
+    );
+
+    BOOST_TEST_NOT(res.ec);
+}
+
 // TODO: add 'called' checks to all callbacks
 
 // TODO: recover when we have UNIX sockets
@@ -662,6 +696,7 @@ int main()
     run_coro(test_tls());
     run_coro(test_zero_timeouts());
     run_coro(test_cancel_with_connection_result());
+    run_coro(test_cancel_run_connection_in_use());
     run_coro(test_invalid_params());
 
     return boost::report_errors();
