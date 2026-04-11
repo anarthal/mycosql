@@ -31,9 +31,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <iostream>
-#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -43,7 +41,6 @@
 #include "test_common/printing.hpp"
 #include "test_common/run_coro.hpp"
 #include "test_common/validate_io_result.hpp"
-#include "test_integration/server_features.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
