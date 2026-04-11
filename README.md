@@ -24,7 +24,80 @@ MyCoSQL **does not use libmysqlclient**.
 
 ## Example
 
-TODO: place here the contents of a tutorial.
+This simple example connects to a database server,
+issues a query and retrieves the generated rows:
+
+```cpp
+#include <boost/mysql/any_address.hpp>
+#include <boost/mysql/any_connection.hpp>
+#include <boost/mysql/connect_params.hpp>
+#include <boost/mysql/diagnostics.hpp>
+#include <boost/mysql/results.hpp>
+
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/corosio/io_context.hpp>
+
+#include <iostream>
+
+namespace mysql = boost::mysql;
+namespace corosio = boost::corosio;
+namespace capy = boost::capy;
+
+capy::task<> main_impl()
+{
+    // Represents a connection to the MySQL server.
+    mysql::any_connection conn(co_await capy::this_coro::executor);
+
+    // The hostname, username, password and database to use.
+    mysql::connect_params params{
+        .server_address = mysql::host_and_port("localhost"),
+        .username = "root",
+        .password = "",
+    };
+
+    // Connect to the server. This performs hostname resolution,
+    // TCP connection, TLS handshake and MySQL handshake.
+    if (auto [ec, diag] = co_await conn.connect(params); ec)
+    {
+        std::cerr << "Error connecting: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
+
+    // Issue the SQL query to the server.
+    // results contains the rows returned by the query.
+    mysql::results result;
+    if (auto [ec, diag] = co_await conn.execute("SELECT 'Hello world!'", result); ec)
+    {
+        std::cerr << "Error executing query: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
+
+    // Print the first field in the first row.
+    std::cout << result.rows().at(0).at(0) << std::endl;
+
+    // Close the connection. This notifies the server that
+    // we want to terminate the session, then closes the socket.
+    if (auto [ec, diag] = co_await conn.close(); ec)
+    {
+        std::cerr << "Error closing connection: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
+}
+
+int main(int argc, char** argv)
+{
+    // The I/O context, required to run I/O operations.
+    corosio::io_context ctx;
+
+    // Launch the coroutine
+    capy::run_async(ctx.get_executor())(main_impl());
+
+    // Run until the coroutine completes
+    ctx.run();
+}
+```
 
 ## Using the library
 
