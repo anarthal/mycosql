@@ -49,6 +49,8 @@ using namespace boost::mysql::test;
 using namespace std::chrono_literals;
 namespace capy = boost::capy;
 
+namespace {
+
 pool_params create_pool_params(std::size_t max_size = 151)
 {
     pool_params res;
@@ -420,7 +422,7 @@ capy::task<> test_with_connection_before_run()
         // Run the pool after a small delay, so the connection requests arrive first
         [&] -> capy::io_task<> {
             validate_ok(co_await capy::delay(1ms));
-            validate_ok(co_await pool.run());
+            validate_err(co_await pool.run(), capy::error::canceled);
             co_return {};
         }(),
 
@@ -450,6 +452,24 @@ capy::task<> test_with_connection_before_run()
     );
 
     BOOST_TEST_EQ(res.index(), 2);
+}
+
+// After run() finishes, with_connection fails immediately
+capy::task<> test_with_connection_after_cancel()
+{
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
+
+    // Run and cancel the pool immediately
+    auto res = co_await capy::when_any(pool.run(), capy::ready());
+    BOOST_TEST_EQ(res.index(), 2);
+
+    // Calling with_connection after run has finished fails
+    validate_err(
+        co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+            co_return {};
+        }),
+        client_errc::pool_cancelled
+    );
 }
 
 // Cancelling run() returns the appropriate error
@@ -496,24 +516,6 @@ capy::task<> test_cancel_run_pending_request()
     );
 
     BOOST_TEST_NOT(res.ec);
-}
-
-// After run() finishes, with_connection fails immediately
-capy::task<> test_with_connection_after_cancel()
-{
-    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
-
-    // Run and cancel the pool immediately
-    auto res = co_await capy::when_any(pool.run(), capy::ready());
-    BOOST_TEST_EQ(res.index(), 2);
-
-    // Calling with_connection after run has finished fails
-    validate_err(
-        co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
-            co_return {};
-        }),
-        client_errc::pool_cancelled
-    );
 }
 
 // TODO: add 'called' checks to all callbacks
@@ -613,6 +615,8 @@ capy::task<> test_invalid_params()
     }
 }
 
+}  // namespace
+
 int main()
 {
     run_coro(test_with_connection());
@@ -626,6 +630,7 @@ int main()
     run_coro(test_cancel_run_result());
     run_coro(test_cancel_run_pending_request());
     run_coro(test_with_connection_after_cancel());
+    run_coro(test_with_connection_before_run());
     run_coro(test_tls());
     run_coro(test_zero_timeouts());
     run_coro(test_invalid_params());
