@@ -21,6 +21,7 @@
 #include <boost/capy/task.hpp>
 #include <boost/corosio/io_context.hpp>
 
+#include <exception>
 #include <iostream>
 
 namespace mysql = boost::mysql;
@@ -73,8 +74,16 @@ int main(int argc, char** argv)
     // The I/O context, required to run I/O operations.
     corosio::io_context ctx;
 
-    // Launch the coroutine
-    capy::run_async(ctx.get_executor())(main_impl());
+    // Launch the coroutine. If main_impl throws an exception,
+    // the error handler rethrows it
+    capy::run_async(
+        ctx.get_executor(),
+        []() {},
+        [&](std::exception_ptr exc) {
+            if (exc)
+                std::rethrow_exception(exc); 
+        }
+    )(main_impl());
 
     // Run until the coroutine completes
     ctx.run();
