@@ -24,29 +24,14 @@
 #include <boost/corosio/io_context.hpp>
 
 #include <iostream>
+#include <system_error>
 
 namespace mysql = boost::mysql;
 namespace corosio = boost::corosio;
 namespace capy = boost::capy;
 
-static void check_err(capy::io_result<mysql::diagnostics> result)
+capy::task<> main_impl()
 {
-    if (result.ec)
-    {
-        std::cerr << "Error connecting: " << result.ec << ": " << result.get<1>().server_message()
-                  << std::endl;
-        exit(1);
-    }
-}
-
-capy::io_task<> main_impl()
-{
-    // if (argc != 4)
-    // {
-    //     std::cerr << "Usage: " << argv[0] << " <username> <password> <server-hostname>\n";
-    //     exit(1);
-    // }
-
     mysql::any_connection conn(co_await capy::this_coro::executor);
 
     mysql::connect_params params{
@@ -56,20 +41,29 @@ capy::io_task<> main_impl()
     };
 
     // Connect to the server
-    check_err(co_await conn.connect(params));
+    if (auto [ec, diag] = co_await conn.connect(params); ec)
+    {
+        std::cerr << "Error connecting: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // Issue the SQL query to the server
-    const char* sql = "SELECT 'Hello world!'";
     mysql::results result;
-    check_err(co_await conn.execute(sql, result));
+    if (auto [ec, diag] = co_await conn.execute("SELECT 'Hello world!'", result); ec)
+    {
+        std::cerr << "Error executing query: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // Print the first field in the first row
     std::cout << result.rows().at(0).at(0) << std::endl;
 
-    // // Close the connection
-    // conn.close();
-
-    co_return {};
+    // Close the connection
+    if (auto [ec, diag] = co_await conn.close(); ec)
+    {
+        std::cerr << "Error closing connection: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 }
 
 int main(int argc, char** argv)
