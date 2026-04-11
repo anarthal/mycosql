@@ -30,11 +30,22 @@ namespace detail {
 class basic_pool_impl;
 }
 
-enum class with_connection_result
+class with_connection_result
 {
-    done,  // Must come first, so it's what you get when value-initializing
-    dont_reset,
+    error_code ec_;
+    bool should_reset_{true};
+
+public:
+    constexpr with_connection_result() = default;
+    constexpr with_connection_result(error_code ec, bool reset = true) noexcept
+        : ec_(ec), should_reset_(reset)
+    {
+    }
+    constexpr error_code error() const { return ec_; }
+    constexpr bool should_reset() const { return should_reset_; }
 };
+
+inline constexpr with_connection_result dont_reset{{}, false};
 
 /**
  * \brief A pool of connections of variable size.
@@ -312,15 +323,11 @@ public:
     capy::io_task<> run();
 
     capy::io_task<diagnostics> with_connection(
-        compat::function_ref<capy::io_task<with_connection_result>(any_connection&)>
+        compat::function_ref<capy::task<with_connection_result>(any_connection&)>
     );
 };
 
 }  // namespace mysql
 }  // namespace boost
-
-#ifdef BOOST_MYSQL_HEADER_ONLY
-#include <boost/mysql/impl/connection_pool.ipp>
-#endif
 
 #endif

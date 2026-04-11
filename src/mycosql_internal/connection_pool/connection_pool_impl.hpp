@@ -180,23 +180,23 @@ public:
 
     capy::io_task<> with_connection_success(
         connection_node& node,
-        compat::function_ref<capy::io_task<with_connection_result>(any_connection&)> fn
+        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
     )
     {
         // Run the user function
-        auto [ec, res] = co_await fn(node.connection());
+        auto res = co_await fn(node.connection());
 
         // Notify the connection task.
         // TODO: I *think* we could save some notifications here
-        node.mark_as_collectable(res != with_connection_result::dont_reset);
+        node.mark_as_collectable(res.should_reset());
         node.notify_collectable();
 
         // Done
-        co_return {ec};
+        co_return {res.error()};
     }
 
     capy::io_task<diagnostics> with_connection(
-        compat::function_ref<capy::io_task<with_connection_result>(any_connection&)> fn
+        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
     )
     {
         // This loop guards us against possible race conditions
