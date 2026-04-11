@@ -104,12 +104,13 @@ int main(int argc, char** argv)
 To use this library, you need:
 
 - Boost (latest stable version).
-- Capy/Corosio (TODO: add links).
+- Capy/Corosio.
 - A C++20-capable compiler.
 - OpenSSL.
 
 The library is intended to be built within the Boost source tree.
-TODO: instructions.
+
+<!-- TODO: instructions. -->
 
 Consume it via CMake as you would a Boost library:
 
