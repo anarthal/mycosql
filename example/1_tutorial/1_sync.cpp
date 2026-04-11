@@ -37,7 +37,7 @@ capy::task<> main_impl(std::string server_hostname, std::string username, std::s
     mysql::connect_params params{
         .server_address = mysql::host_and_port(std::move(server_hostname)),
         .username = std::move(username),
-        .password = std::move(username),
+        .password = std::move(password),
         .database = std::move(password),
     };
 
