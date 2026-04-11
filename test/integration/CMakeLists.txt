@@ -37,7 +37,7 @@ make_test(any_connection)
 make_test(character_set_tracking)
 make_test(connection_id)
 make_test(pipeline)
-# make_test(connection_pool)
+make_test(connection_pool)
 make_test(db_specific)
 make_test(database_types)
 
