@@ -9,7 +9,6 @@
 #define BOOST_MYSQL_CONNECTION_POOL_HPP
 
 #include <boost/mysql/any_connection.hpp>
-#include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/error_code.hpp>
 #include <boost/mysql/pool_params.hpp>
 
@@ -322,7 +321,7 @@ public:
      */
     capy::io_task<> run();
 
-    capy::io_task<diagnostics> with_connection(
+    capy::io_task<> with_connection(
         compat::function_ref<capy::task<with_connection_result>(any_connection&)>
     );
 };

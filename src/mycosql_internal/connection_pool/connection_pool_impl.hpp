@@ -200,7 +200,7 @@ public:
         co_return {res.error()};
     }
 
-    capy::io_task<diagnostics> with_connection(
+    capy::io_task<> with_connection(
         compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
     )
     {
@@ -212,12 +212,12 @@ public:
             if (state_ == state_t::cancelled)
             {
                 // The pool was cancelled
-                co_return {error_code(client_errc::pool_cancelled), {}};
+                co_return {error_code(client_errc::pool_cancelled)};
             }
             else if ((co_await capy::this_coro::stop_token).stop_requested())
             {
                 // We were cancelled
-                co_return {capy::error::canceled, {}};
+                co_return {capy::error::canceled};
 
                 // TODO: do something useful with shared_st_.last_connect_diag
                 // maybe go down the debug logging path (like in Redis?)
@@ -228,8 +228,7 @@ public:
             if (node != nullptr)
             {
                 // We have a connection
-                auto [ec] = co_await with_connection_success(*node, fn);
-                co_return {ec, {}};
+                co_return co_await with_connection_success(*node, fn);
             }
 
             // No luck. Record that we're waiting for a connection.

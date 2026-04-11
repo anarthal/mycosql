@@ -7,7 +7,6 @@
 
 #include <boost/mysql/any_connection.hpp>
 #include <boost/mysql/connection_pool.hpp>
-#include <boost/mysql/diagnostics.hpp>
 
 #include <boost/asio/any_io_executor.hpp>
 #include <boost/capy/ex/execution_context.hpp>
@@ -28,7 +27,7 @@ connection_pool::~connection_pool() = default;
 
 capy::io_task<> connection_pool::run() { return impl_->run(); }
 
-capy::io_task<diagnostics> connection_pool::with_connection(
+capy::io_task<> connection_pool::with_connection(
     compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
 )
 {
