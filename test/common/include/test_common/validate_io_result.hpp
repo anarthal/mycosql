@@ -35,11 +35,25 @@ void validate_err(
     validate_err_impl(expected_ec, expected_diag, r.ec, r.template get<1>(), loc);
 }
 
+inline void validate_err(
+    const capy::io_result<>& r,
+    error_code expected_ec,
+    source_location loc = BOOST_CURRENT_LOCATION
+)
+{
+    validate_err_impl(expected_ec, {}, r.ec, {}, loc);
+}
+
 void validate_ok_impl(error_code ec, const diagnostics& diag, source_location loc = BOOST_CURRENT_LOCATION);
 
 inline void validate_ok(const capy::io_result<diagnostics>& r, source_location loc = BOOST_CURRENT_LOCATION)
 {
     validate_ok_impl(r.ec, r.get<1>(), loc);
+}
+
+inline void validate_ok(const capy::io_result<>& r, source_location loc = BOOST_CURRENT_LOCATION)
+{
+    validate_ok_impl(r.ec, {}, loc);
 }
 
 template <class T>

@@ -18,6 +18,7 @@
 
 #include <boost/mysql/detail/config.hpp>
 
+#include <boost/capy/error.hpp>
 #include <boost/capy/ex/async_event.hpp>
 #include <boost/capy/ex/execution_context.hpp>
 #include <boost/capy/ex/executor_ref.hpp>
@@ -30,6 +31,7 @@
 #include <boost/capy/when_any.hpp>
 #include <boost/compat/function_ref.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <list>
 #include <stop_token>
@@ -166,6 +168,9 @@ public:
         // Deliver the cancel notification to the child tasks
         cancel_ev_.set();
 
+        // Prevent any further waits in with_connection, since no more connection will be available
+        shared_st_.idle_connections_cv.expires_at((std::chrono::steady_clock::time_point::min)());
+
         // Wait for all connection tasks to exit. We need to replace the stop token so this has any effect
         co_await capy::run(std::stop_token())([this] -> capy::task<> {
             auto [ec2] = co_await shared_st_.conns_finished_cv.wait();
@@ -175,30 +180,29 @@ public:
 
         // Done
         run_env_ = nullptr;
-        co_return {};
+        co_return {capy::error::canceled};
     }
 
     capy::io_task<> with_connection_success(
         connection_node& node,
-        compat::function_ref<capy::io_task<>(pooled_connection&)> fn
+        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
     )
     {
-        // Create a proxy object
-        pooled_connection conn{&node.connection(), false};
-
         // Run the user function
-        auto [ec] = co_await fn(conn);
+        auto res = co_await fn(node.connection());
 
         // Notify the connection task.
         // TODO: I *think* we could save some notifications here
-        node.mark_as_collectable(!conn.return_without_reset);
+        node.mark_as_collectable(res.should_reset());
         node.notify_collectable();
 
         // Done
-        co_return {ec};
+        co_return {res.error()};
     }
 
-    capy::io_task<diagnostics> with_connection(compat::function_ref<capy::io_task<>(pooled_connection&)> fn)
+    capy::io_task<> with_connection(
+        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
+    )
     {
         // This loop guards us against possible race conditions
         // between waiting on the pending request timer and getting the
@@ -208,23 +212,15 @@ public:
             if (state_ == state_t::cancelled)
             {
                 // The pool was cancelled
-                co_return {error_code(client_errc::pool_cancelled), {}};
+                co_return {error_code(client_errc::pool_cancelled)};
             }
             else if ((co_await capy::this_coro::stop_token).stop_requested())
             {
-                // The operation was cancelled. Try to provide diagnostics
-                if (state_ == state_t::initial)
-                {
-                    // The operation failed because the pool is not running
-                    co_return {error_code(client_errc::pool_not_running), {}};
-                }
-                else
-                {
-                    co_return {
-                        error_code(client_errc::no_connection_available),
-                        shared_st_.last_connect_diag
-                    };
-                }
+                // We were cancelled
+                co_return {capy::error::canceled};
+
+                // TODO: do something useful with shared_st_.last_connect_diag
+                // maybe go down the debug logging path (like in Redis?)
             }
 
             // Try to get a connection
@@ -232,8 +228,7 @@ public:
             if (node != nullptr)
             {
                 // We have a connection
-                auto [ec] = co_await with_connection_success(*node, fn);
-                co_return {ec, {}};
+                co_return co_await with_connection_success(*node, fn);
             }
 
             // No luck. Record that we're waiting for a connection.

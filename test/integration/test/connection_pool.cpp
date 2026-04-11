@@ -13,44 +13,41 @@
 #include <boost/mysql/pool_params.hpp>
 #include <boost/mysql/results.hpp>
 #include <boost/mysql/ssl_mode.hpp>
-#include <boost/mysql/string_view.hpp>
 
-#include <boost/asio/any_io_executor.hpp>
-#include <boost/asio/awaitable.hpp>
-#include <boost/asio/cancel_after.hpp>
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/deferred.hpp>
-#include <boost/asio/error.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ssl/context.hpp>
-#include <boost/asio/strand.hpp>
-#include <boost/test/data/test_case.hpp>
-#include <boost/test/unit_test.hpp>
+#include <boost/assert/source_location.hpp>
+#include <boost/capy/delay.hpp>
+#include <boost/capy/error.hpp>
+#include <boost/capy/ex/async_event.hpp>
+#include <boost/capy/ex/immediate.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/io_task.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/capy/timeout.hpp>
+#include <boost/capy/when_all.hpp>
+#include <boost/capy/when_any.hpp>
+#include <boost/core/lightweight_test.hpp>
+#include <boost/test/detail/global_typedef.hpp>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <memory>
+#include <iostream>
 #include <stdexcept>
 #include <utility>
 
+#include "test_common/assert_range_equals.hpp"
 #include "test_common/ci_server.hpp"
 #include "test_common/create_basic.hpp"
-#include "test_common/io_context_fixture.hpp"
-#include "test_common/network_result.hpp"
 #include "test_common/printing.hpp"
-#include "test_common/tracker_executor.hpp"
-#include "test_integration/run_coro.hpp"
-#include "test_integration/server_features.hpp"
+#include "test_common/run_coro.hpp"
+#include "test_common/validate_io_result.hpp"
 
 using namespace boost::mysql;
 using namespace boost::mysql::test;
-using boost::test_tools::per_element;
-namespace data = boost::unit_test::data;
-namespace asio = boost::asio;
+using namespace std::chrono_literals;
+namespace capy = boost::capy;
 
-BOOST_AUTO_TEST_SUITE(test_connection_pool)
+namespace {
 
 pool_params create_pool_params(std::size_t max_size = 151)
 {
@@ -64,695 +61,732 @@ pool_params create_pool_params(std::size_t max_size = 151)
     return res;
 }
 
-static void check_run(error_code ec)
-{
-    // Should complete successfully
-    BOOST_TEST(ec == error_code());
+// static void check_run(error_code ec)
+// {
+//     // Should complete successfully
+//     BOOST_TEST(ec == error_code());
 
-    // Should never complete immediately
-    BOOST_TEST(!is_initiation_function());
-}
+//     // Should never complete immediately
+//     BOOST_TEST(!is_initiation_function());
+// }
 
-struct fixture : io_context_fixture
-{
-    // async_get_connection actually passes nullptr as diagnostics* to initiation
-    // functions if no diagnostics is provided (unlike any_connection)
-    diagnostics diag;
-    results r;
-};
+// // The pool and individual connections use the correct executors
+// BOOST_FIXTURE_TEST_CASE(connection_executor, fixture)
+// {
+//     // Create two different executors
+//     asio::any_io_executor pool_ex = asio::make_strand(ctx);
+//     asio::any_io_executor conn_ex = ctx.get_executor();
+//     BOOST_TEST((pool_ex != conn_ex));
 
-// The pool and individual connections use the correct executors
-BOOST_FIXTURE_TEST_CASE(connection_executor, fixture)
-{
-    // Create two different executors
-    asio::any_io_executor pool_ex = asio::make_strand(ctx);
-    asio::any_io_executor conn_ex = ctx.get_executor();
-    BOOST_TEST((pool_ex != conn_ex));
+//     // Create and run the pool
+//     auto params = create_pool_params();
+//     params.connection_executor = conn_ex;
+//     connection_pool pool(pool_ex, std::move(params));
+//     auto run_result = pool.async_run(as_netresult);
 
-    // Create and run the pool
-    auto params = create_pool_params();
-    params.connection_executor = conn_ex;
-    connection_pool pool(pool_ex, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
+//     // Get a connection
+//     auto conn = pool.async_get_connection(diag, as_netresult).get();
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+//     // Check executors
+//     BOOST_TEST((pool.get_executor() == pool_ex));
+//     BOOST_TEST((conn->get_executor() == conn_ex));
 
-    // Check executors
-    BOOST_TEST((pool.get_executor() == pool_ex));
-    BOOST_TEST((conn->get_executor() == conn_ex));
+//     // Cleanup the pool
+//     pool.cancel();
+//     std::move(run_result).validate_no_error_nodiag();
+// }
 
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
+// BOOST_FIXTURE_TEST_CASE(pool_executors_thread_safe, fixture)
+// {
+//     // Create and run the pool
+//     auto params = create_pool_params();
+//     params.thread_safe = true;
+//     connection_pool pool(ctx, create_pool_params());
+//     auto run_result = pool.async_run(as_netresult);
 
-BOOST_FIXTURE_TEST_CASE(pool_executors_thread_safe, fixture)
-{
-    // Create and run the pool
-    auto params = create_pool_params();
-    params.thread_safe = true;
-    connection_pool pool(ctx, create_pool_params());
-    auto run_result = pool.async_run(as_netresult);
+//     // Get a connection
+//     auto conn = pool.async_get_connection(diag, as_netresult).get();
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+//     // Check executors. The internal strand is never exposed,
+//     // and doesn't get propagated to connections
+//     BOOST_TEST((pool.get_executor() == ctx.get_executor()));
+//     BOOST_TEST((conn->get_executor() == ctx.get_executor()));
 
-    // Check executors. The internal strand is never exposed,
-    // and doesn't get propagated to connections
-    BOOST_TEST((pool.get_executor() == ctx.get_executor()));
-    BOOST_TEST((conn->get_executor() == ctx.get_executor()));
+//     // Cleanup the pool
+//     pool.cancel();
+//     std::move(run_result).validate_no_error_nodiag();
+// }
 
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-
-BOOST_DATA_TEST_CASE_F(fixture, return_connection_with_reset, data::make({false, true}))
+// Usual case
+capy::task<> test_with_connection()
 {
     // Create a pool with max_size 1, so the same connection gets always returned
-    auto params = create_pool_params(1);
-    params.thread_safe = sample;
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+    // Run the pool and the test
+    bool called1 = false, called2 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Get a connection and alter session state
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = 'abc'", r));
+                co_return {};
+            })
+        );
 
-    // Alter session state
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_execute("SET @myvar = 'abc'", r, as_netresult).validate_no_error();
+        // Get the same connection again.
+        // The same connection is returned, but session state has been cleared
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                results r;
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, nullptr));
+                co_return {};
+            })
+        );
 
-    // Return the connection
-    conn = pooled_connection();
+        co_return {};
+    }());
 
-    // Get the same connection again
-    conn = pool.async_get_connection(diag, as_netresult).get();
-
-    // The same connection is returned, but session state has been cleared
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, nullptr), per_element());
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+    // The main task finished first, and there were no fatal errors
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
-BOOST_DATA_TEST_CASE_F(fixture, return_connection_without_reset, data::make({false, true}))
+// The connection gets returned without being reset
+capy::task<> test_return_without_reset()
 {
-    // Create a connection pool with max_size 1, so the same connection gets always returned
-    auto params = create_pool_params(1);
-    params.thread_safe = sample;
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
+    // Create a pool with max_size 1, so the same connection gets always returned
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+    // Run the pool and the test
+    bool called1 = false, called2 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Get a connection and alter session state, returning without reset
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = 'abc'", r));
+                co_return dont_reset;
+            })
+        );
 
-    // Alter session state
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_execute("SET @myvar = 'abc'", r, as_netresult).validate_no_error();
+        // Get the same connection again.
+        // No reset has been issued, so session state is preserved
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                results r;
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "abc"));
+                co_return {};
+            })
+        );
 
-    // Return the connection
-    conn.return_without_reset();
-    BOOST_TEST(!conn.valid());
+        co_return {};
+    }());
 
-    // Get the same connection again
-    conn = pool.async_get_connection(diag, as_netresult).get();
-
-    // The same connection is returned, and no reset has been issued
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, "abc"), per_element());
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+    // The main task finished first, and there were no fatal errors
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
-// pooled_connection destructor is equivalent to return_connection with reset
-BOOST_FIXTURE_TEST_CASE(pooled_connection_destructor, fixture)
+// The user function returns an error, which should be propagated
+capy::task<> test_user_function_error()
 {
-    // Create a connection pool with max_size 1, so the same connection gets always returned
-    connection_pool pool(ctx, create_pool_params(1));
-    auto run_result = pool.async_run(as_netresult);
+    // Create a pool with max_size 1, so the same connection gets always returned
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-    {
-        // Get a connection
-        auto conn = pool.async_get_connection(diag, as_netresult).get();
+    // Run the pool and the test
+    bool called1 = false, called2 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // The user function returns an error, which gets propagated by with_connection
+        validate_err(
+            co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                called1 = true;
+                co_return with_connection_result(client_errc::wrong_num_params);
+            }),
+            client_errc::wrong_num_params
+        );
 
-        // Alter session state
-        BOOST_TEST_REQUIRE(conn.valid());
-        conn->async_execute("SET @myvar = 'abc'", r, as_netresult).validate_no_error();
-    }
+        // The connection has been returned to the pool and is usable
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                validate_ok(co_await conn.ping());
+                co_return {};
+            })
+        );
 
-    // Get the same connection again
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+        co_return {};
+    }());
 
-    // The same connection is returned, but session state has been cleared
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, nullptr), per_element());
+    // The main task finished first, and there were no fatal errors
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
+}
 
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+// The user function returns an error with dont_reset
+capy::task<> test_user_function_error_dont_reset()
+{
+    // Create a pool with max_size 1, so the same connection gets always returned
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
+
+    // Run the pool and the test
+    bool called1 = false, called2 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Alter session state and return with an error and dont_reset
+        validate_err(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = 'abc'", r));
+                co_return with_connection_result(client_errc::wrong_num_params, false);
+            }),
+            client_errc::wrong_num_params
+        );
+
+        // The connection was returned without reset, so session state is preserved
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                results r;
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "abc"));
+                co_return {};
+            })
+        );
+
+        co_return {};
+    }());
+
+    // The main task finished first, and there were no fatal errors
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // Pooled connections use utf8mb4
-static void validate_charset(any_connection& conn)
+capy::task<> validate_charset(any_connection& conn, boost::source_location loc = BOOST_CURRENT_LOCATION)
 {
-    // The connection knows its using utf8mb4
-    BOOST_TEST(conn.current_character_set()->name == "utf8mb4");
-    BOOST_TEST(conn.format_opts()->charset.name == "utf8mb4");
+    // The connection knows it's using utf8mb4
+    bool ok = BOOST_TEST_CSTR_EQ(conn.current_character_set()->name, "utf8mb4");
+    ok &= BOOST_TEST_CSTR_EQ(conn.format_opts()->charset.name, "utf8mb4");
 
     // The connection is actually using utf8mb4
     results r;
-    conn.async_execute(
-            "SELECT @@character_set_client, @@character_set_connection, @@character_set_results",
-            r,
-            as_netresult
-    )
-        .validate_no_error();
-    BOOST_TEST(r.rows() == makerows(3, "utf8mb4", "utf8mb4", "utf8mb4"), per_element());
+    validate_ok(
+        co_await conn
+            .execute("SELECT @@character_set_client, @@character_set_connection, @@character_set_results", r)
+    );
+    ok &= BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(3, "utf8mb4", "utf8mb4", "utf8mb4"));
+
+    if (!ok)
+        std::cerr << "  Called from " << loc << std::endl;
 }
 
-BOOST_FIXTURE_TEST_CASE(charset, fixture)
+capy::task<> test_charset()
 {
-    // Create and run the pool
-    connection_pool pool(ctx, create_pool_params(1));
-    auto run_result = pool.async_run(as_netresult);
+    // Create a pool with max_size 1, so the same connection gets always returned
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
-    validate_charset(conn.get());
+    // Run the pool and the test
+    bool called1 = false, called2 = false, called3 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Get a connection and check its charset
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                co_await validate_charset(conn);
+                co_return {};
+            })
+        );
 
-    // Return the connection and retrieve it again
-    conn = pooled_connection();
-    conn = pool.async_get_connection(diag, as_netresult).get();
-    validate_charset(conn.get());
+        // The connection will have been reset at this point. Retrieve it again and check
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                co_await validate_charset(conn);
+                co_return dont_reset;
+            })
+        );
 
-    // Return the connection without reset and retrieve it again
-    conn.return_without_reset();
-    conn = pool.async_get_connection(diag, as_netresult).get();
-    validate_charset(conn.get());
+        // Returning without reset doesn't change the character set
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called3 = true;
+                co_await validate_charset(conn);
+                co_return {};
+            })
+        );
 
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+        co_return {};
+    }());
+
+    // The main task finished first, and there were no fatal errors
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
+    BOOST_TEST(called3);
 }
 
-BOOST_FIXTURE_TEST_CASE(connections_created_if_required, fixture)
+// When all connections are in use, new ones are created
+capy::task<> test_connections_created_if_required()
 {
-    connection_pool pool(ctx, create_pool_params());
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-    // Get a connection
-    auto conn1 = pool.async_get_connection(diag, as_netresult).get();
+    bool called1 = false, called2 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Hold two connections simultaneously using when_all.
+        // Since the first one is in use, the pool must create a second one.
+        // They are different connections, and maintain their separate connection state
+        auto [ec, diag1, diag2] = co_await capy::when_all(
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = '1'", r));
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "1"));
+                co_return {};
+            }),
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                results r;
+                validate_ok(co_await conn.execute("SET @myvar = '2'", r));
+                validate_ok(co_await conn.execute("SELECT @myvar", r));
+                BOOST_MYSQL_TEST_RANGE_EQ(r.rows(), makerows(1, "2"));
+                co_return {};
+            })
+        );
+        BOOST_TEST_NOT(ec);
 
-    // Check that it works
-    BOOST_TEST_REQUIRE(conn1.valid());
-    conn1->async_execute("SET @myvar = '1'", r, as_netresult).validate_no_error();
+        co_return {};
+    }());
 
-    // Get another connection. This will create a new one, since the first one is in use
-    auto conn2 = pool.async_get_connection(diag, as_netresult).get();
-
-    // Check that it works
-    BOOST_TEST_REQUIRE(conn1.valid());
-    conn2->async_execute("SET @myvar = '2'", r, as_netresult).validate_no_error();
-
-    // They are different connections
-    conn1->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, "1"), per_element());
-    conn2->async_execute("SELECT @myvar", r, as_netresult).validate_no_error();
-    BOOST_TEST(r.rows() == makerows(1, "2"), per_element());
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-
-std::int64_t get_connection_id(any_connection& conn)
-{
-    results r;
-    conn.async_execute("SELECT CONNECTION_ID()", r, as_netresult).validate_no_error();
-    return r.rows().at(0).at(0).as_uint64();
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
 // Regression check: https://github.com/boostorg/mysql/issues/395
 // If there are more outstanding connection requests than pending connections,
 // connections are created
-BOOST_FIXTURE_TEST_CASE(connections_created_if_requests_gt_pending, fixture)
+capy::task<> test_connections_created_if_requests_gt_pending()
 {
-    connection_pool pool(ctx, create_pool_params());
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
+    std::uint64_t id1 = 0, id2 = 0, id3 = 0;
 
-    // Request several connections in parallel
-    auto conn1_result = pool.async_get_connection(diag, as_netresult);
-    auto conn2_result = pool.async_get_connection(diag, as_netresult);
-    auto conn3_result = pool.async_get_connection(diag, as_netresult);
+    bool called1 = false, called2 = false, called3 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Request 3 connections in parallel
+        auto [ec, diag1, diag2, diag3] = co_await capy::when_all(
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                results r;
+                validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                id1 = r.rows().at(0).at(0).as_uint64();
+                co_return {};
+            }),
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                results r;
+                validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                id2 = r.rows().at(0).at(0).as_uint64();
+                co_return {};
+            }),
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called3 = true;
+                results r;
+                validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
+                id3 = r.rows().at(0).at(0).as_uint64();
+                co_return {};
+            })
+        );
+        BOOST_TEST_NOT(ec);
 
-    // Resolve the requests
-    auto conn1 = std::move(conn1_result).get();
-    auto conn2 = std::move(conn2_result).get();
-    auto conn3 = std::move(conn3_result).get();
+        // They should be different connections
+        BOOST_TEST_NE(id1, id2);
+        BOOST_TEST_NE(id1, id3);
 
-    // They should be different connections
-    auto conn1_id = get_connection_id(conn1.get());
-    auto conn2_id = get_connection_id(conn2.get());
-    auto conn3_id = get_connection_id(conn3.get());
-    BOOST_TEST(conn1_id != conn2_id);
-    BOOST_TEST(conn1_id != conn3_id);
+        co_return {};
+    }());
 
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
+    BOOST_TEST(called3);
 }
 
-BOOST_FIXTURE_TEST_CASE(connection_upper_limit, fixture)
+// The pool respects max_size: getting a connection when all are in use times out
+capy::task<> test_connection_upper_limit()
 {
-    connection_pool pool(ctx, create_pool_params(1));
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+    bool outer_called = false;
+    bool inner_called = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        validate_ok(co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+            outer_called = true;
+            // We're holding the only connection. Trying to get another should time out.
+            validate_err(
+                co_await capy::timeout(
+                    pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                        inner_called = true;
+                        co_return {};
+                    }),
+                    1ms
+                ),
+                capy::error::timeout
+            );
+            co_return {};
+        }));
+        co_return {};
+    }());
 
-    // Getting another connection will block until one is returned.
-    // Since we won't return the one we have, the function time outs
-    pool.async_get_connection(diag, asio::cancel_after(std::chrono::milliseconds(1), asio::deferred))(
-            as_netresult
-    )
-        .validate_error(client_errc::no_connection_available);
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(outer_called);
+    BOOST_TEST_NOT(inner_called);
 }
 
-// If a connection is requested before calling run, we wait
-BOOST_DATA_TEST_CASE_F(fixture, get_connection_before_run, data::make({false, true}))
+// If a connection is requested before the pool is fully running, it waits and succeeds
+capy::task<> test_with_connection_before_run()
 {
-    auto params = create_pool_params(151);
-    params.thread_safe = sample;
-    connection_pool pool(ctx, std::move(params));
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-    // Get some connections before calling run
-    auto getconn1_result = pool.async_get_connection(diag, as_netresult);
-    auto getconn2_result = pool.async_get_connection(diag, as_netresult);
+    bool called = false;
+    auto res = co_await capy::when_any(
+        // Run the pool after a small delay, so the connection requests arrive first
+        [&] -> capy::io_task<> {
+            validate_ok(co_await capy::delay(1ms));
+            validate_err(co_await pool.run(), capy::error::canceled);
+            co_return {};
+        }(),
 
-    // Call run
-    auto run_result = pool.async_run(as_netresult);
+        // Immediately request for a connections
+        [&] -> capy::io_task<> {
+            validate_ok(
+                co_await pool.with_connection(
+                    [&](any_connection& conn) -> capy::task<with_connection_result> {
+                        called = true;
+                        validate_ok(co_await conn.ping());
+                        co_return {};
+                    }
+                )
+            );
+            co_return {};
+        }()
+    );
 
-    // Success
-    auto conn1 = std::move(getconn1_result).get();
-    auto conn2 = std::move(getconn2_result).get();
-
-    // They're different connections
-    BOOST_TEST(get_connection_id(conn1.get()) != get_connection_id(conn2.get()));
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called);
 }
 
-BOOST_FIXTURE_TEST_CASE(cancel_run, fixture)
+// After run() finishes, with_connection fails immediately
+capy::task<> test_with_connection_after_cancel()
 {
-    // Construct a pool and run it
-    connection_pool pool(ctx, create_pool_params());
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+    // Run and cancel the pool immediately
+    auto res = co_await capy::when_any(pool.run(), capy::ready());
+    BOOST_TEST_EQ(res.index(), 2);
 
-    // Cancel. This will make run() return
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-
-    // Cancel again does nothing
-    pool.cancel();
+    // Calling with_connection after run has finished fails
+    bool called = false;
+    validate_err(
+        co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+            called = true;
+            co_return {};
+        }),
+        client_errc::pool_cancelled
+    );
+    BOOST_TEST_NOT(called);
 }
 
-// If the pool is cancelled before calling run, cancel still has effect
-BOOST_FIXTURE_TEST_CASE(cancel_before_run, fixture)
+// Cancelling with_connection returns the appropriate error
+capy::task<> test_cancel_with_connection_result()
 {
-    // Create a pool
-    connection_pool pool(ctx, create_pool_params());
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
 
-    // Cancel
-    pool.cancel();
+    bool called = false;
+    auto res_outer = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        auto res = co_await capy::when_any(
+            [&] -> capy::io_task<> {
+                validate_err(
+                    co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                        called = true;
+                        co_return {};
+                    }),
+                    capy::error::canceled
+                );
+                co_return {};
+            }(),
+            capy::ready()
+        );
 
-    // Run returns immediately
-    pool.async_run(as_netresult).validate_no_error_nodiag();
+        // ready() finished first, cancelling with_connection()
+        BOOST_TEST_EQ(res.index(), 2);
+
+        co_return {};
+    }());
+
+    BOOST_TEST_EQ(res_outer.index(), 2);
+    BOOST_TEST_NOT(called);
 }
 
-BOOST_DATA_TEST_CASE_F(fixture, cancel_get_connection, data::make({false, true}))
+// Cancelling with_connection while the user function is running propagates cancellation to it
+capy::task<> test_cancel_with_connection_during_user_function()
 {
-    // Construct a pool and run it
-    auto params = create_pool_params(1);
-    params.thread_safe = sample;
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
+    capy::async_event connection_taken;
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+    bool called = false;
+    auto res_outer = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Wait until we get the connection, then trigger a cancellation
+        auto res = co_await capy::when_any(
+            pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called = true;
 
-    // Try to get a new one. This will not complete, since there is no room for more connections
-    diagnostics diag2;
-    auto getconn_result = pool.async_get_connection(diag2, as_netresult);
+                // Notify the event, so we can get cancelled
+                connection_taken.set();
 
-    // Cancel. This will make run and get_connection return
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-    std::move(getconn_result).validate_error(client_errc::pool_cancelled);
+                // This long-running operation should get cancelled
+                results r;
+                auto [ec, diag] = co_await conn.execute("DO SLEEP(60)", r);
+                BOOST_TEST(
+                    ec
+                );  // TODO: this might be std operation_aborted or capy cancelled. Check with error condition
+                co_return {};
+            }),
+            connection_taken.wait()
+        );
 
-    // Calling get_connection after cancel will error
-    pool.async_get_connection(diag, as_netresult).validate_error(client_errc::pool_cancelled);
+        // wait() finished first, cancelling with_connection and the user function
+        BOOST_TEST_EQ(res.index(), 2);
+
+        co_return {};
+    }());
+
+    BOOST_TEST_EQ(res_outer.index(), 2);
+    BOOST_TEST(called);
 }
 
-// Connection pool's destructor cancels the pool
-BOOST_FIXTURE_TEST_CASE(destructor_cancel, fixture)
+// Cancelling run() returns the appropriate error
+capy::task<> test_cancel_run_result()
 {
-    // Construct a pool and run it
-    std::unique_ptr<connection_pool> pool{new connection_pool(ctx, create_pool_params(1))};
-    auto run_result = pool->async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-    // Try to get 2 connections. The 2nd one blocks
-    auto conn = pool->async_get_connection(diag, as_netresult).get();
-    auto getconn_result = pool->async_get_connection(diag, as_netresult);
+    // Causes immediate cancellation of pool.run(), but doesn't swallow its return value
+    auto res = co_await capy::when_any(
+        [&] -> capy::io_task<> {
+            validate_err(co_await pool.run(), capy::error::canceled);
+            co_return {};
+        }(),
+        capy::ready()
+    );
 
-    // Destroy the pool
-    pool.reset();
-
-    // Run returns and the connection request is cancelled
-    std::move(run_result).validate_no_error_nodiag();
-    std::move(getconn_result).validate_error(client_errc::pool_cancelled);
+    // ready() finished first, cancelling run()
+    BOOST_TEST_EQ(res.index(), 2);
 }
 
-// Having a valid pooled_connection alive extends the pool's lifetime
-BOOST_DATA_TEST_CASE_F(fixture, pooled_connection_extends_pool_lifetime, data::make({false, true}))
+// Cancelling run cancels pending connection requests
+capy::task<> test_cancel_run_pending_request()
 {
-    auto params = create_pool_params();
-    params.thread_safe = sample;
-    std::unique_ptr<connection_pool> pool(new connection_pool(ctx, std::move(params)));
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
 
-    // Run the pool
-    auto run_result = pool->async_run(as_netresult);
+    auto res = co_await capy::when_all(
+        // Run the pool but cancel it immediately, way before the connections are ready
+        [&] -> capy::io_task<> {
+            auto res = co_await capy::when_any(pool.run(), capy::ready());
+            BOOST_TEST_EQ(res.index(), 2);  // 'ready' finished first
+            co_return {};
+        }(),
 
-    // Get a connection
-    auto conn = pool->async_get_connection(diag, as_netresult).get();
+        // Request a connection. Will get cancelled because the pool is no longer running
+        [&] -> capy::io_task<> {
+            bool called = false;
+            validate_err(
+                co_await pool.with_connection([&](any_connection&) -> capy::task<with_connection_result> {
+                    called = true;
+                    co_return {};
+                }),
+                client_errc::pool_cancelled
+            );
+            BOOST_TEST_NOT(called);
+            co_return {};
+        }()
+    );
 
-    // Cancel and destroy
-    pool->cancel();
-    pool.reset();
-
-    // Wait for run to exit, since run extends lifetime, too
-    std::move(run_result).validate_no_error_nodiag();
-
-    // The connection we got can still be used and returned
-    // In thread-safe mode, strand dispatching doesn't cause lifetime problems
-    conn->async_ping(as_netresult).validate_no_error();
-    conn.return_without_reset();
+    BOOST_TEST_NOT(res.ec);
 }
 
-// Having a packaged async_get_connection op extends lifetime
-BOOST_FIXTURE_TEST_CASE(async_get_connection_initiation_extends_pool_lifetime, fixture)
+// Cancelling run() while a connection is in use does not cancel the user function
+capy::task<> test_cancel_run_connection_in_use()
 {
-    std::unique_ptr<connection_pool> pool(new connection_pool(ctx, create_pool_params()));
+    connection_pool pool(co_await capy::this_coro::executor, create_pool_params(1));
+    capy::async_event connection_taken;
+    bool called = false;
 
-    // Create a packaged op
-    auto op = pool->async_get_connection(diag, boost::asio::deferred);
+    auto res = co_await capy::when_all(
+        // Run the pool, and cancel it once a connection has been taken from the pool
+        [&] -> capy::io_task<> {
+            auto run_res = co_await capy::when_any(pool.run(), connection_taken.wait());
+            BOOST_TEST_EQ(run_res.index(), 2);
+            co_return {};
+        }(),
 
-    // Destroy the pool
-    pool.reset();
+        // Get a connection, notify the other task, and then use the connection.
+        // We should be able to use the connection normally, even with run being cancelled.
+        [&] -> capy::io_task<> {
+            validate_ok(
+                co_await pool.with_connection(
+                    [&](any_connection& conn) -> capy::task<with_connection_result> {
+                        called = true;
+                        connection_taken.set();
+                        validate_ok(co_await conn.ping());
+                        co_return {};
+                    }
+                )
+            );
+            co_return {};
+        }()
+    );
 
-    // We can run the operation without crashing, since it extends lifetime
-    std::move(op)(asio::cancel_after(std::chrono::nanoseconds(1), as_netresult))
-        .validate_error(client_errc::pool_not_running);
+    BOOST_TEST_NOT(res.ec);
+    BOOST_TEST(called);
 }
 
-// In thread-safe mode, cancel() is dispatched to the strand, and doesn't cause lifetime issues
-BOOST_FIXTURE_TEST_CASE(cancel_extends_pool_lifetime, fixture)
-{
-    auto params = create_pool_params();
-    params.thread_safe = true;
-    std::unique_ptr<connection_pool> pool(new connection_pool(ctx, std::move(params)));
+// TODO: recover when we have UNIX sockets
+// #ifdef BOOST_ASIO_HAS_LOCAL_SOCKETS
+// // Spotcheck: pool works with unix sockets, too
+// BOOST_TEST_DECORATOR(*run_if(&server_features::unix_sockets))
+// BOOST_FIXTURE_TEST_CASE(unix_sockets, fixture)
+// {
+//     // Create and run the pool
+//     auto params = create_pool_params();
+//     params.server_address.emplace_unix_path(default_unix_path);
+//     connection_pool pool(ctx, std::move(params));
+//     auto run_result = pool.async_run(as_netresult);
 
-    // Cancel
-    pool->cancel();
+//     // Get a connection
+//     auto conn = pool.async_get_connection(diag, as_netresult).get();
 
-    // Destroy the pool
-    pool.reset();
+//     // Verify that works
+//     BOOST_TEST_REQUIRE(conn.valid());
+//     conn->async_ping(as_netresult).validate_no_error();
 
-    // Dispatch any pending handler. We didn't crash
-    ctx.poll();
-}
-
-// Spotcheck: the overload without diagnostics work
-BOOST_FIXTURE_TEST_CASE(get_connection_no_diag, fixture)
-{
-    connection_pool pool(ctx, create_pool_params());
-    auto run_result = pool.async_run(as_netresult);
-
-    auto conn = pool.async_get_connection(as_netresult).get_nodiag();
-    conn->async_ping(as_netresult).validate_no_error();
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-
-#ifdef BOOST_ASIO_HAS_LOCAL_SOCKETS
-// Spotcheck: pool works with unix sockets, too
-BOOST_TEST_DECORATOR(*run_if(&server_features::unix_sockets))
-BOOST_FIXTURE_TEST_CASE(unix_sockets, fixture)
-{
-    // Create and run the pool
-    auto params = create_pool_params();
-    params.server_address.emplace_unix_path(default_unix_path);
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
-
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
-
-    // Verify that works
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_ping(as_netresult).validate_no_error();
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-#endif
+//     // Cleanup the pool
+//     pool.cancel();
+//     std::move(run_result).validate_no_error_nodiag();
+// }
+// #endif
 
 // Spotcheck: pool works with TLS
-BOOST_FIXTURE_TEST_CASE(ssl, fixture)
+capy::task<> test_tls()
 {
-    // Create and run the pool
     auto params = create_pool_params();
     params.ssl = ssl_mode::require;
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, std::move(params));
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
+    bool called = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called = true;
+                validate_ok(co_await conn.ping());
+                BOOST_TEST(conn.uses_ssl());
+                co_return {};
+            })
+        );
+        co_return {};
+    }());
 
-    // Verify that works
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_ping(as_netresult).validate_no_error();
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-
-// Spotcheck: custom ctor params (SSL context and buffer size) can be passed to the connection pool
-BOOST_FIXTURE_TEST_CASE(custom_ctor_params, fixture)
-{
-    // Create and run the pool
-    auto params = create_pool_params();
-    params.ssl = ssl_mode::require;
-    params.ssl_ctx.emplace(asio::ssl::context::sslv23_client);
-    params.initial_buffer_size = 16u;
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
-
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
-
-    // Verify that works
-    BOOST_TEST_REQUIRE(conn.valid());
-    conn->async_ping(as_netresult).validate_no_error();
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called);
 }
 
 // Spotcheck: the pool can work with zero timeouts
-BOOST_FIXTURE_TEST_CASE(zero_timeuts, fixture)
+capy::task<> test_zero_timeouts()
 {
-    // Create and run the pool
     auto params = create_pool_params();
     params.max_size = 1u;  // so we force a reset
     params.connect_timeout = std::chrono::seconds(0);
     params.ping_timeout = std::chrono::seconds(0);
     params.ping_interval = std::chrono::seconds(0);
-    connection_pool pool(ctx, std::move(params));
-    auto run_result = pool.async_run(as_netresult);
+    connection_pool pool(co_await capy::this_coro::executor, std::move(params));
 
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
-    conn->async_ping(as_netresult).validate_no_error();
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-
-// Spotcheck: we can use completion tokens that require
-// initiations to have a bound executor, like cancel_after
-// This also tests that running ops with a connected cancel slot
-// without triggering cancellation doesn't crash
-BOOST_FIXTURE_TEST_CASE(cancel_after, fixture)
-{
-    constexpr std::chrono::seconds timeout(10);
-
-    connection_pool pool(ctx, create_pool_params());
-    pool.async_run(asio::cancel_after(timeout, check_run));
-
-    // Get a connection
-    auto conn = pool.async_get_connection(diag, asio::cancel_after(timeout, asio::deferred))(as_netresult)
-                    .get();
-    conn->async_ping(as_netresult).validate_no_error();
-
-    // Cleanup the pool
-    pool.cancel();
-}
-
-// Spotcheck: per-operation cancellation works with async_run
-BOOST_FIXTURE_TEST_CASE(async_run_per_operation_cancellation, fixture)
-{
-    connection_pool pool(ctx, create_pool_params());
-    pool.async_run(asio::cancel_after(std::chrono::microseconds(1), asio::deferred))(as_netresult)
-        .validate_no_error_nodiag();
-    pool.async_get_connection(diag, as_netresult).validate_error(client_errc::pool_cancelled);
-}
-
-// Spotcheck: per-operation cancellation works with async_get_connection
-BOOST_FIXTURE_TEST_CASE(async_get_connection_per_operation_cancellation, fixture)
-{
-    // Create and run the pool
-    connection_pool pool(ctx, create_pool_params(1));
-    auto run_result = pool.async_run(as_netresult);
-
-    // Get the only connection the pool has
-    auto conn = pool.async_get_connection(diag, as_netresult).get();
-
-    // Getting another connection times out
-    pool.async_get_connection(diag, asio::cancel_after(std::chrono::microseconds(1), asio::deferred))(
-            as_netresult
-    )
-        .validate_error(client_errc::no_connection_available);
-
-    // Cleanup the pool
-    pool.cancel();
-    std::move(run_result).validate_no_error_nodiag();
-}
-
-#ifdef BOOST_ASIO_HAS_CO_AWAIT
-
-// Spotcheck: we can co_await async functions in any_connection,
-// and this throws the right exception type
-BOOST_FIXTURE_TEST_CASE(default_token, fixture)
-{
-    run_coro(ctx, [&]() -> asio::awaitable<void> {
-        connection_pool pool(ctx, create_pool_params());
-
-        // Run can be used without a token. Defaults to with_diagnostics(deferred)
-        auto run_op = pool.async_run();
-
-        // Error case (pool not running)
-        BOOST_CHECK_EXCEPTION(
-            co_await pool.async_get_connection(asio::cancel_after(std::chrono::nanoseconds(1))),
-            error_with_diagnostics,
-            [](const error_with_diagnostics& err) {
-                BOOST_TEST(err.code() == client_errc::pool_not_running);
-                BOOST_TEST(err.get_diagnostics() == diagnostics());
-                return true;
-            }
+    bool called1 = false, called2 = false;
+    auto res = co_await capy::when_any(pool.run(), [&] -> capy::io_task<> {
+        // Get a connection and check that it works
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called1 = true;
+                validate_ok(co_await conn.ping());
+                co_return {};
+            })
         );
 
-        // Run the pool
-        std::move(run_op)([](std::exception_ptr exc) {
-            if (exc)
-                std::rethrow_exception(exc);
-        });
+        // Check that the reset worked
+        validate_ok(
+            co_await pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
+                called2 = true;
+                validate_ok(co_await conn.ping());
+                co_return {};
+            })
+        );
+        co_return {};
+    }());
 
-        // Success case
-        auto conn = co_await pool.async_get_connection();
-        co_await conn->async_ping();
-
-        // Finish
-        pool.cancel();
-    });
+    BOOST_TEST_EQ(res.index(), 2);
+    BOOST_TEST(called1);
+    BOOST_TEST(called2);
 }
 
-// cancel_after can be used as a partial token with async_run and async_get_connection.
-BOOST_FIXTURE_TEST_CASE(cancel_after_partial_token, fixture)
+// Constructing a connection_pool with invalid params throws
+capy::task<> test_invalid_params()
 {
-    run_coro(ctx, [&]() -> asio::awaitable<void> {
-        connection_pool pool(ctx, create_pool_params(1));
-
-        // Run can be used with cancel_after
-        asio::co_spawn(
-            ctx,
-            [&]() -> asio::awaitable<void> {
-                co_await pool.async_run(asio::cancel_after(std::chrono::seconds(1)));
-            },
-            [](std::exception_ptr exc) {
-                if (exc)
-                    std::rethrow_exception(exc);
-            }
-        );
-
-        // Success case
-        auto conn = co_await pool.async_get_connection(asio::cancel_after(std::chrono::seconds(1)));
-        co_await conn->async_ping();
-
-        // Error case (operation cancelled)
-        BOOST_CHECK_EXCEPTION(
-            co_await pool.async_get_connection(asio::cancel_after(std::chrono::nanoseconds(1))),
-            error_with_diagnostics,
-            [](const error_with_diagnostics& err) {
-                BOOST_TEST(err.code() == client_errc::no_connection_available);
-                BOOST_TEST(err.get_diagnostics() == diagnostics());
-                return true;
-            }
-        );
-
-        // Finish
-        pool.cancel();
-    });
-}
-
-#endif
-
-// Spotcheck: constructing a connection_pool with invalid params throws
-BOOST_AUTO_TEST_CASE(invalid_params)
-{
-    asio::io_context ctx;
     pool_params params;
-    params.connect_timeout = std::chrono::seconds(-1);
+    params.connect_timeout = -1s;
 
-    BOOST_CHECK_EXCEPTION(
-        connection_pool(ctx, std::move(params)),
-        std::invalid_argument,
-        [](const std::invalid_argument& exc) {
-            return exc.what() == string_view("pool_params::connect_timeout must not be negative");
-        }
-    );
+    try
+    {
+        connection_pool pool(co_await capy::this_coro::executor, std::move(params));
+        BOOST_TEST(false);
+    }
+    catch (const std::invalid_argument& exc)
+    {
+        BOOST_TEST_CSTR_EQ(exc.what(), "pool_params::connect_timeout must not be negative");
+    }
 }
 
-BOOST_AUTO_TEST_SUITE_END()
+}  // namespace
+
+int main()
+{
+    run_coro(test_with_connection());
+    run_coro(test_return_without_reset());
+    run_coro(test_user_function_error());
+    run_coro(test_user_function_error_dont_reset());
+    run_coro(test_charset());
+    run_coro(test_connections_created_if_required());
+    run_coro(test_connections_created_if_requests_gt_pending());
+    run_coro(test_connection_upper_limit());
+    run_coro(test_cancel_run_result());
+    run_coro(test_cancel_run_pending_request());
+    run_coro(test_with_connection_after_cancel());
+    run_coro(test_with_connection_before_run());
+    run_coro(test_tls());
+    run_coro(test_zero_timeouts());
+    run_coro(test_cancel_with_connection_during_user_function());
+    run_coro(test_cancel_with_connection_result());
+    run_coro(test_cancel_run_connection_in_use());
+    run_coro(test_invalid_params());
+
+    return boost::report_errors();
+}

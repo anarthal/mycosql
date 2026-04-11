@@ -85,22 +85,10 @@ enum class client_errc : int
     static_row_parsing_error,
 
     /**
-     * \brief Getting a connection from a connection_pool was cancelled before
-     * the pool was run. Ensure that you're calling connection_pool::async_run.
-     */
-    pool_not_running,
-
-    /**
      * \brief Getting a connection from a connection_pool failed because the
      * pool was cancelled.
      */
     pool_cancelled,
-
-    /**
-     * \brief Getting a connection from a connection_pool was cancelled before
-     * a connection was available.
-     */
-    no_connection_available,
 
     /// An invalid byte sequence was found while trying to decode a string.
     invalid_encoding,
@@ -200,6 +188,5 @@ struct is_error_code_enum<::boost::mysql::client_errc>
 #endif
 
 }  // namespace boost
-
 
 #endif
