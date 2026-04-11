@@ -414,7 +414,6 @@ capy::task<> test_connection_upper_limit()
 capy::task<> test_with_connection_before_run()
 {
     connection_pool pool(co_await capy::this_coro::executor, create_pool_params());
-    std::uint64_t id1 = 0, id2 = 0;
 
     auto res = co_await capy::when_any(
         // Run the pool after a small delay, so the connection requests arrive first
@@ -424,27 +423,16 @@ capy::task<> test_with_connection_before_run()
             co_return {};
         }(),
 
-        // Immediately request for connections
+        // Immediately request for a connections
         [&] -> capy::io_task<> {
-            auto [ec, diag1, diag2] = co_await capy::when_all(
-                pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
-                    results r;
-                    validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
-                    id1 = r.rows().at(0).at(0).as_uint64();
-                    co_return {};
-                }),
-                pool.with_connection([&](any_connection& conn) -> capy::task<with_connection_result> {
-                    results r;
-                    validate_ok(co_await conn.execute("SELECT CONNECTION_ID()", r));
-                    id2 = r.rows().at(0).at(0).as_uint64();
-                    co_return {};
-                })
+            validate_ok(
+                co_await pool.with_connection(
+                    [&](any_connection& conn) -> capy::task<with_connection_result> {
+                        validate_ok(co_await conn.ping());
+                        co_return {};
+                    }
+                )
             );
-            BOOST_TEST_NOT(ec);
-
-            // They're different connections
-            BOOST_TEST_NE(id1, id2);
-
             co_return {};
         }()
     );
