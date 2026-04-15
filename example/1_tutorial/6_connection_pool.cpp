@@ -40,6 +40,7 @@
 #include <boost/capy/ex/this_coro.hpp>
 #include <boost/capy/read.hpp>
 #include <boost/capy/task.hpp>
+#include <boost/capy/timeout.hpp>
 #include <boost/capy/when_any.hpp>
 #include <boost/capy/write.hpp>
 #include <boost/corosio/endpoint.hpp>
@@ -58,6 +59,7 @@
 namespace mysql = boost::mysql;
 namespace corosio = boost::corosio;
 namespace capy = boost::capy;
+using namespace std::chrono_literals;
 
 // Should contain a member for each field of interest present in our query
 struct employee
@@ -69,7 +71,7 @@ struct employee
 //[tutorial_connection_pool_db
 // Encapsulates the database access logic.
 // Given an employee_id, retrieves the employee details to be sent to the client.
-capy::task<std::string> get_employee_details(mysql::connection_pool& pool, std::int64_t employee_id)
+capy::io_task<std::string> get_employee_details(mysql::connection_pool& pool, std::int64_t employee_id)
 {
     //[tutorial_connection_pool_with_connection
     // Get a connection from the pool using with_connection.
@@ -116,12 +118,12 @@ capy::task<std::string> get_employee_details(mysql::connection_pool& pool, std::
     if (ec)
     {
         std::cerr << "Error getting connection: " << ec << std::endl;
-        co_return "ERROR";
+        response = "ERROR";
     }
 
     // When the callback returns, the connection is returned
     // to the pool, so it can be re-used.
-    co_return response;
+    co_return {{}, response};
 }
 //]
 
@@ -131,7 +133,10 @@ capy::task<> handle_session(mysql::connection_pool& pool, corosio::tcp_socket so
     // Read the request from the client.
     // capy::read ensures that the 8-byte buffer is filled, handling partial reads.
     unsigned char message[8]{};
-    auto [ec, n] = co_await capy::read(sock, capy::mutable_buffer(message, sizeof(message)));
+    auto [ec, n] = co_await capy::timeout(
+        capy::read(sock, capy::mutable_buffer(message, sizeof(message))),
+        30s
+    );
     if (ec)
         co_return;
 
@@ -139,13 +144,18 @@ capy::task<> handle_session(mysql::connection_pool& pool, corosio::tcp_socket so
     std::int64_t employee_id = boost::endian::load_big_s64(message);
 
     // Invoke the database handling logic
-    std::string response = co_await get_employee_details(pool, employee_id);
+    auto [ec2, response] = co_await capy::timeout(get_employee_details(pool, employee_id), 30s);
+    static_cast<void>(ec2);
 
     // Write the response back to the client.
     // capy::write ensures that the entire message is written, handling partial writes
-    (void)(co_await capy::write(sock, capy::const_buffer(response.data(), response.size())));
+    (void)(co_await capy::timeout(
+        capy::write(sock, capy::const_buffer(response.data(), response.size())),
+        30s
+    ));
 
-    // The socket's destructor will close the client connection
+    // Cleanly close the connection
+    sock.shutdown(corosio::tcp_socket::shutdown_both);
 }
 //]
 
