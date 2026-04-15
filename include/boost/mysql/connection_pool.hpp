@@ -103,7 +103,7 @@ public:
      * \par Exception safety
      * No-throw guarantee.
      */
-    pooled_connection(pooled_connection&& other) noexcept : impl_(std::move(other.impl_)) {}
+    pooled_connection(pooled_connection&& other) noexcept : impl_(other.impl_) { other.impl_ = {}; }
 
     /**
      * \brief Move assignment.
@@ -129,7 +129,8 @@ public:
         {
             detail::return_connection(*impl_.pool, *impl_.node, true);
         }
-        impl_ = std::move(other.impl_);
+        impl_ = other.impl_;
+        other.impl_ = {};
         return *this;
     }
 
