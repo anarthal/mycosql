@@ -5,9 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#include <boost/asio/awaitable.hpp>
-#ifdef BOOST_ASIO_HAS_CO_AWAIT
-
 //[example_deletes
 
 /**
@@ -17,59 +14,69 @@
  * The program deletes an employee, given their ID,
  * and prints whether the deletion was successful.
  *
- * It uses C++20 coroutines. If you need, you can backport
- * it to C++11 by using callbacks, asio::yield_context
- * or sync functions instead of coroutines.
- *
  * This example uses the 'boost_mysql_examples' database, which you
  * can get by running db_setup.sql.
  */
 
+#include <boost/mysql/any_address.hpp>
 #include <boost/mysql/any_connection.hpp>
-#include <boost/mysql/error_with_diagnostics.hpp>
+#include <boost/mysql/connect_params.hpp>
+#include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/results.hpp>
 #include <boost/mysql/with_params.hpp>
 
-#include <boost/asio/awaitable.hpp>
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/io_context.hpp>
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/corosio/io_context.hpp>
 
 #include <cstdint>
+#include <exception>
 #include <iostream>
 #include <string>
-#include <string_view>
 
 namespace mysql = boost::mysql;
-namespace asio = boost::asio;
+namespace corosio = boost::corosio;
+namespace capy = boost::capy;
 
 // The main coroutine
-asio::awaitable<void> coro_main(
-    std::string_view server_hostname,
-    std::string_view username,
-    std::string_view password,
+capy::task<> main_impl(
+    std::string server_hostname,
+    std::string username,
+    std::string password,
     std::int64_t employee_id
 )
 {
     // Create a connection.
     // Will use the same executor as the coroutine.
-    mysql::any_connection conn(co_await asio::this_coro::executor);
+    mysql::any_connection conn(co_await capy::this_coro::executor);
 
     // The server host, username, password and database to use.
-    mysql::connect_params params;
-    params.server_address.emplace_host_and_port(std::string(server_hostname));
-    params.username = std::move(username);
-    params.password = std::move(password);
-    params.database = "boost_mysql_examples";
+    mysql::connect_params params{
+        .server_address = mysql::host_and_port(std::move(server_hostname)),
+        .username = std::move(username),
+        .password = std::move(password),
+        .database = "boost_mysql_examples",
+    };
 
     // Connect to the server
-    co_await conn.async_connect(params);
+    if (auto [ec, diag] = co_await conn.connect(params); ec)
+    {
+        std::cerr << "Error connecting: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // Perform the deletion.
     mysql::results result;
-    co_await conn.async_execute(
-        mysql::with_params("DELETE FROM employee WHERE id = {}", employee_id),
-        result
-    );
+    if (auto [ec, diag] = co_await conn.execute(
+            mysql::with_params("DELETE FROM employee WHERE id = {}", employee_id),
+            result
+        );
+        ec)
+    {
+        std::cerr << "Error executing query: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // affected_rows() returns the number of rows that were affected
     // by the executed statement. If there was an affected row, the deletion was successful.
@@ -83,11 +90,15 @@ asio::awaitable<void> coro_main(
         std::cout << "No employee with such ID\n";
     }
 
-    // Notify the MySQL server we want to quit, then close the underlying connection.
-    co_await conn.async_close();
+    // Close the connection
+    if (auto [ec, diag] = co_await conn.close(); ec)
+    {
+        std::cerr << "Error closing connection: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 }
 
-void main_impl(int argc, char** argv)
+int main(int argc, char** argv)
 {
     if (argc != 5)
     {
@@ -95,61 +106,31 @@ void main_impl(int argc, char** argv)
         exit(1);
     }
 
-    // Create an I/O context, required by all I/O objects
-    asio::io_context ctx;
+    // The I/O context, required to run I/O operations.
+    corosio::io_context ctx;
 
-    // Launch our coroutine
-    asio::co_spawn(
-        ctx,
-        [=] { return coro_main(argv[3], argv[1], argv[2], std::stoi(argv[4])); },
-        // If any exception is thrown in the coroutine body, rethrow it.
-        [](std::exception_ptr ptr) {
-            if (ptr)
+    // Launch the coroutine. If main_impl throws an exception,
+    // the error handler logs it and exits.
+    capy::run_async(
+        ctx.get_executor(),
+        []() {},
+        [](std::exception_ptr exc) {
+            try
             {
-                std::rethrow_exception(ptr);
+                std::rethrow_exception(exc);
             }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+            }
+            exit(1);
         }
-    );
+    )(main_impl(argv[3], argv[1], argv[2], std::stoi(argv[4])));
 
-    // Calling run will actually execute the coroutine until completion
+    // Run until the coroutine completes
     ctx.run();
 
     std::cout << "Done\n";
 }
 
-int main(int argc, char** argv)
-{
-    try
-    {
-        main_impl(argc, argv);
-    }
-    catch (const boost::mysql::error_with_diagnostics& err)
-    {
-        // Some errors include additional diagnostics, like server-provided error messages.
-        // Security note: diagnostics::server_message may contain user-supplied values (e.g. the
-        // field value that caused the error) and is encoded using to the connection's character set
-        // (UTF-8 by default). Treat is as untrusted input.
-        std::cerr << "Error: " << err.what() << ", error code: " << err.code() << '\n'
-                  << "Server diagnostics: " << err.get_diagnostics().server_message() << std::endl;
-        return 1;
-    }
-    catch (const std::exception& err)
-    {
-        std::cerr << "Error: " << err.what() << std::endl;
-        return 1;
-    }
-}
-
 //]
-
-#else
-
-#include <iostream>
-
-int main()
-{
-    std::cout << "Sorry, your compiler doesn't have the required capabilities to run this example"
-              << std::endl;
-}
-
-#endif
