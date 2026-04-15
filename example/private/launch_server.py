@@ -19,7 +19,7 @@ _is_win = os.name == 'nt'
 
 # Returns the port the server is listening at
 def _parse_server_start_line(line: str) -> int:
-    m = re.match(r'Server listening at 0\.0\.0\.0:([0-9]+)', line)
+    m = re.match(r'Server listening at port ([0-9]+)', line)
     if m is None:
         raise RuntimeError('Unexpected server start line')
     return int(m.group(1))
@@ -36,8 +36,6 @@ def launch_server(exe: str, host: str, username: str, password: str):
             # Wait until the server is ready
             ready_line = server.stdout.readline().decode()
             print(ready_line, end='', flush=True)
-            if ready_line.startswith('Sorry'): # C++ standard unsupported, skip the test
-                exit(0)
             yield _parse_server_start_line(ready_line)
         finally:
             print('Terminating server...', flush=True)

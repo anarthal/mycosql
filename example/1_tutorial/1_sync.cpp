@@ -21,22 +21,24 @@
 #include <boost/capy/task.hpp>
 #include <boost/corosio/io_context.hpp>
 
+#include <exception>
 #include <iostream>
 
 namespace mysql = boost::mysql;
 namespace corosio = boost::corosio;
 namespace capy = boost::capy;
 
-capy::task<> main_impl()
+capy::task<> main_impl(std::string server_hostname, std::string username, std::string password)
 {
     // Represents a connection to the MySQL server.
     mysql::any_connection conn(co_await capy::this_coro::executor);
 
     // The hostname, username, password and database to use.
     mysql::connect_params params{
-        .server_address = mysql::host_and_port("localhost"),
-        .username = "root",
-        .password = "",
+        .server_address = mysql::host_and_port(std::move(server_hostname)),
+        .username = std::move(username),
+        .password = std::move(password),
+        .database = std::move(password),
     };
 
     // Connect to the server. This performs hostname resolution,
@@ -70,11 +72,32 @@ capy::task<> main_impl()
 
 int main(int argc, char** argv)
 {
+    if (argc != 4)
+    {
+        std::cerr << "Usage: " << argv[0] << " <username> <password> <server-hostname>\n";
+        exit(1);
+    }
+
     // The I/O context, required to run I/O operations.
     corosio::io_context ctx;
 
-    // Launch the coroutine
-    capy::run_async(ctx.get_executor())(main_impl());
+    // Launch the coroutine. If main_impl throws an exception,
+    // the error handler rethrows it
+    capy::run_async(
+        ctx.get_executor(),
+        []() {},
+        [](std::exception_ptr exc) {
+            try
+            {
+                std::rethrow_exception(exc);
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+            }
+            exit(1);
+        }
+    )(main_impl(argv[3], argv[1], argv[2]));
 
     // Run until the coroutine completes
     ctx.run();

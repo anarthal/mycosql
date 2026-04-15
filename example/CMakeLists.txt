@@ -15,14 +15,6 @@ else()
     set(SERVER_HOST "127.0.0.1")
 endif()
 
-add_library(boost_mysql_examples_common INTERFACE)
-target_link_libraries(
-    boost_mysql_examples_common
-    INTERFACE
-    boost_mysql_compiled
-)
-
-
 function(add_example EXAMPLE_NAME)
     # Parse the arguments
     set(ONE_VALUE_ARGS PYTHON_RUNNER)
@@ -32,7 +24,7 @@ function(add_example EXAMPLE_NAME)
     # Create the target
     set(TARGET_NAME "boost_mysql_example_${EXAMPLE_NAME}")
     add_executable(${TARGET_NAME} ${ADD_EXAMPLE_SOURCES})
-    target_link_libraries(${TARGET_NAME} PRIVATE boost_mysql_examples_common)
+    target_link_libraries(${TARGET_NAME} PRIVATE boost_mycosql)
     boost_mysql_test_target_settings(${TARGET_NAME})
     target_link_libraries(${TARGET_NAME} PRIVATE ${ADD_EXAMPLE_LIBS})
 
@@ -66,20 +58,15 @@ set(REGULAR_ARGS example_user example_password ${SERVER_HOST})
 
 # Tutorials
 add_tutorial(tutorial_sync                 1_sync.cpp                  ARGS ${REGULAR_ARGS})
-add_tutorial(tutorial_async                2_async.cpp                 ARGS ${REGULAR_ARGS})
 add_tutorial(tutorial_with_params          3_with_params.cpp           ARGS ${REGULAR_ARGS} 1)
 add_tutorial(tutorial_static_interface     4_static_interface.cpp      ARGS ${REGULAR_ARGS} 1        LIBS Boost::pfr)
 add_tutorial(tutorial_updates_transactions 5_updates_transactions.cpp  ARGS ${REGULAR_ARGS} 1 "John" LIBS Boost::pfr)
 add_tutorial(tutorial_connection_pool      6_connection_pool.cpp       ARGS ${SERVER_HOST}           LIBS Boost::pfr
     PYTHON_RUNNER run_tutorial_connection_pool.py)
-add_tutorial(tutorial_error_handling       7_error_handling.cpp        ARGS ${SERVER_HOST} --test-errors  LIBS Boost::pfr
-    PYTHON_RUNNER run_tutorial_connection_pool.py)
 
 # Simple
 add_simple_example(inserts                      ARGS ${REGULAR_ARGS} "John" "Doe" "HGS")
 add_simple_example(deletes                      ARGS ${REGULAR_ARGS} 20)
-add_simple_example(callbacks                    ARGS ${REGULAR_ARGS})
-add_simple_example(coroutines_cpp11             ARGS ${REGULAR_ARGS} LIBS Boost::context)
 add_simple_example(batch_inserts                ARGS ${SERVER_HOST}  PYTHON_RUNNER run_batch_inserts.py LIBS Boost::json)
 add_simple_example(batch_inserts_generic        ARGS ${SERVER_HOST}  PYTHON_RUNNER run_batch_inserts.py LIBS Boost::json)
 add_simple_example(patch_updates                ARGS ${SERVER_HOST}  PYTHON_RUNNER run_patch_updates.py)
@@ -92,41 +79,41 @@ add_simple_example(pipeline                     ARGS ${REGULAR_ARGS} "HGS")
 add_simple_example(multi_function               ARGS ${REGULAR_ARGS})
 add_simple_example(source_script                ARGS ${REGULAR_ARGS} ${CMAKE_CURRENT_SOURCE_DIR}/private/test_script.sql)
 
-# UNIX sockets. Don't run the example on Windows machines
-if (NOT WIN32)
-    add_simple_example(unix_socket ARGS example_user example_password)
-endif()
+# # UNIX sockets. Don't run the example on Windows machines
+# if (NOT WIN32)
+#     add_simple_example(unix_socket ARGS example_user example_password)
+# endif()
 
-# Advanced
-add_example(
-    http_server_cpp14_coroutines
-    SOURCES
-        3_advanced/http_server_cpp14_coroutines/repository.cpp
-        3_advanced/http_server_cpp14_coroutines/handle_request.cpp
-        3_advanced/http_server_cpp14_coroutines/server.cpp
-        3_advanced/http_server_cpp14_coroutines/main.cpp
-    LIBS
-        Boost::context
-        Boost::json
-        Boost::url
-        Boost::beast
-    PYTHON_RUNNER run_notes.py
-    ARGS ${SERVER_HOST}
-)
+# # Advanced
+# add_example(
+#     http_server_cpp14_coroutines
+#     SOURCES
+#         3_advanced/http_server_cpp14_coroutines/repository.cpp
+#         3_advanced/http_server_cpp14_coroutines/handle_request.cpp
+#         3_advanced/http_server_cpp14_coroutines/server.cpp
+#         3_advanced/http_server_cpp14_coroutines/main.cpp
+#     LIBS
+#         Boost::context
+#         Boost::json
+#         Boost::url
+#         Boost::beast
+#     PYTHON_RUNNER run_notes.py
+#     ARGS ${SERVER_HOST}
+# )
 
-add_example(
-    http_server_cpp20
-    SOURCES
-        3_advanced/http_server_cpp20/error.cpp
-        3_advanced/http_server_cpp20/repository.cpp
-        3_advanced/http_server_cpp20/handle_request.cpp
-        3_advanced/http_server_cpp20/server.cpp
-        3_advanced/http_server_cpp20/main.cpp
-    LIBS
-        Boost::json
-        Boost::url
-        Boost::beast
-        Boost::pfr
-    PYTHON_RUNNER run_orders.py
-    ARGS ${SERVER_HOST}
-)
+# add_example(
+#     http_server_cpp20
+#     SOURCES
+#         3_advanced/http_server_cpp20/error.cpp
+#         3_advanced/http_server_cpp20/repository.cpp
+#         3_advanced/http_server_cpp20/handle_request.cpp
+#         3_advanced/http_server_cpp20/server.cpp
+#         3_advanced/http_server_cpp20/main.cpp
+#     LIBS
+#         Boost::json
+#         Boost::url
+#         Boost::beast
+#         Boost::pfr
+#     PYTHON_RUNNER run_orders.py
+#     ARGS ${SERVER_HOST}
+# )
