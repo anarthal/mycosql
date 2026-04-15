@@ -5,9 +5,6 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#include <boost/asio/awaitable.hpp>
-#ifdef BOOST_ASIO_HAS_CO_AWAIT
-
 //[example_pipeline
 
 /**
@@ -16,37 +13,40 @@
  * execute and close statements in batch.
  * Pipelines are a experimental API.
  *
- * This example uses C++20 coroutines. If you need, you can backport
- * it to C++11 by using callbacks or asio::yield_context.
- * Timeouts can't be used with sync functions.
- *
  * This example uses the 'boost_mysql_examples' database, which you
  * can get by running db_setup.sql.
  */
 
 #include <boost/mysql/any_address.hpp>
 #include <boost/mysql/any_connection.hpp>
-#include <boost/mysql/error_with_diagnostics.hpp>
+#include <boost/mysql/connect_params.hpp>
+#include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/field_view.hpp>
 #include <boost/mysql/pipeline.hpp>
 #include <boost/mysql/results.hpp>
 #include <boost/mysql/row_view.hpp>
+#include <boost/mysql/statement.hpp>
 
-#include <boost/asio/awaitable.hpp>
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/io_context.hpp>
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/corosio/io_context.hpp>
 
 #include <array>
+#include <exception>
 #include <iostream>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
-namespace asio = boost::asio;
 namespace mysql = boost::mysql;
+namespace corosio = boost::corosio;
+namespace capy = boost::capy;
 
 // Prepare several statements in batch.
 // This is faster than preparing them one by one, as it saves round-trips to the server.
-asio::awaitable<std::vector<mysql::statement>> batch_prepare(
+capy::task<std::vector<mysql::statement>> batch_prepare(
     mysql::any_connection& conn,
     std::span<const std::string_view> statements
 )
@@ -60,7 +60,11 @@ asio::awaitable<std::vector<mysql::statement>> batch_prepare(
     // Run the pipeline.
     // stage_response is a variant-like type that can hold the response of any stage type.
     std::vector<mysql::stage_response> pipe_res;
-    co_await conn.async_run_pipeline(req, pipe_res);
+    if (auto [ec, diag] = co_await conn.run_pipeline(req, pipe_res); ec)
+    {
+        std::cerr << "Error running pipeline: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // If we got here, all statements were prepared successfully.
     // pipe_res contains as many elements as statements.size(), holding statement objects
@@ -73,26 +77,31 @@ asio::awaitable<std::vector<mysql::statement>> batch_prepare(
 }
 
 // The main coroutine
-asio::awaitable<void> coro_main(
-    std::string_view server_hostname,
-    std::string_view username,
-    std::string_view password,
+capy::task<> main_impl(
+    std::string server_hostname,
+    std::string username,
+    std::string password,
     std::string_view company_id
 )
 {
     // Create a connection.
     // Will use the same executor as the coroutine.
-    mysql::any_connection conn(co_await asio::this_coro::executor);
+    mysql::any_connection conn(co_await capy::this_coro::executor);
 
     // The hostname, username, password and database to use
-    mysql::connect_params params;
-    params.server_address.emplace_host_and_port(std::string(server_hostname));
-    params.username = username;
-    params.password = password;
-    params.database = "boost_mysql_examples";
+    mysql::connect_params params{
+        .server_address = mysql::host_and_port(std::move(server_hostname)),
+        .username = std::move(username),
+        .password = std::move(password),
+        .database = "boost_mysql_examples",
+    };
 
     // Connect to server
-    co_await conn.async_connect(params);
+    if (auto [ec, diag] = co_await conn.connect(params); ec)
+    {
+        std::cerr << "Error connecting: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // Prepare the statements using the batch prepare function that we previously defined
     const std::array<std::string_view, 2> stmt_sql{
@@ -115,7 +124,11 @@ asio::awaitable<void> coro_main(
     std::vector<mysql::stage_response> res;
 
     // Execute the pipeline
-    co_await conn.async_run_pipeline(req, res);
+    if (auto [ec, diag] = co_await conn.run_pipeline(req, res); ec)
+    {
+        std::cerr << "Error running pipeline: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // If we got here, all stages executed successfully.
     // Since they were execution stages, the response contains a results object.
@@ -130,16 +143,24 @@ asio::awaitable<void> coro_main(
     req.add_execute("COMMIT").add_close_statement(stmts.at(0)).add_close_statement(stmts.at(1));
 
     // Run it
-    co_await conn.async_run_pipeline(req, res);
+    if (auto [ec, diag] = co_await conn.run_pipeline(req, res); ec)
+    {
+        std::cerr << "Error running pipeline: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 
     // If we got here, our insertions got committed.
     std::cout << "Inserted employees: " << id1 << ", " << id2 << ", " << id3 << std::endl;
 
-    // Notify the MySQL server we want to quit, then close the underlying connection.
-    co_await conn.async_close();
+    // Close the connection
+    if (auto [ec, diag] = co_await conn.close(); ec)
+    {
+        std::cerr << "Error closing connection: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 }
 
-void main_impl(int argc, char** argv)
+int main(int argc, char** argv)
 {
     if (argc != 5)
     {
@@ -147,59 +168,29 @@ void main_impl(int argc, char** argv)
         exit(1);
     }
 
-    // Create an I/O context, required by all I/O objects
-    asio::io_context ctx;
+    // The I/O context, required to run I/O operations.
+    corosio::io_context ctx;
 
-    // Launch our coroutine
-    asio::co_spawn(
-        ctx,
-        [=] { return coro_main(argv[3], argv[1], argv[2], argv[4]); },
-        // If any exception is thrown in the coroutine body, rethrow it.
-        [](std::exception_ptr ptr) {
-            if (ptr)
+    // Launch the coroutine. If main_impl throws an exception,
+    // the error handler logs it and exits.
+    capy::run_async(
+        ctx.get_executor(),
+        []() {},
+        [](std::exception_ptr exc) {
+            try
             {
-                std::rethrow_exception(ptr);
+                std::rethrow_exception(exc);
             }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+            }
+            exit(1);
         }
-    );
+    )(main_impl(argv[3], argv[1], argv[2], argv[4]));
 
-    // Calling run will actually execute the coroutine until completion
+    // Run until the coroutine completes
     ctx.run();
 }
 
-int main(int argc, char** argv)
-{
-    try
-    {
-        main_impl(argc, argv);
-    }
-    catch (const mysql::error_with_diagnostics& err)
-    {
-        // Some errors include additional diagnostics, like server-provided error messages.
-        // Security note: diagnostics::server_message may contain user-supplied values (e.g. the
-        // field value that caused the error) and is encoded using to the connection's character set
-        // (UTF-8 by default). Treat is as untrusted input.
-        std::cerr << "Error: " << err.what() << '\n'
-                  << "Server diagnostics: " << err.get_diagnostics().server_message() << std::endl;
-        return 1;
-    }
-    catch (const std::exception& err)
-    {
-        std::cerr << "Error: " << err.what() << std::endl;
-        return 1;
-    }
-}
-
 //]
-
-#else
-
-#include <iostream>
-
-int main()
-{
-    std::cout << "Sorry, your compiler doesn't have the required capabilities to run this example"
-              << std::endl;
-}
-
-#endif
