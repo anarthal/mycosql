@@ -64,22 +64,20 @@ add_tutorial(tutorial_updates_transactions 5_updates_transactions.cpp  ARGS ${RE
 add_tutorial(tutorial_connection_pool      6_connection_pool.cpp       ARGS ${SERVER_HOST}           LIBS Boost::pfr
     PYTHON_RUNNER run_tutorial_connection_pool.py)
 
-# # Simple
-# add_simple_example(inserts                      ARGS ${REGULAR_ARGS} "John" "Doe" "HGS")
-# add_simple_example(deletes                      ARGS ${REGULAR_ARGS} 20)
-# add_simple_example(callbacks                    ARGS ${REGULAR_ARGS})
-# add_simple_example(coroutines_cpp11             ARGS ${REGULAR_ARGS} LIBS Boost::context)
-# add_simple_example(batch_inserts                ARGS ${SERVER_HOST}  PYTHON_RUNNER run_batch_inserts.py LIBS Boost::json)
-# add_simple_example(batch_inserts_generic        ARGS ${SERVER_HOST}  PYTHON_RUNNER run_batch_inserts.py LIBS Boost::json)
-# add_simple_example(patch_updates                ARGS ${SERVER_HOST}  PYTHON_RUNNER run_patch_updates.py)
-# add_simple_example(dynamic_filters              ARGS ${SERVER_HOST}  PYTHON_RUNNER run_dynamic_filters.py)
-# add_simple_example(disable_tls                  ARGS ${REGULAR_ARGS})
-# add_simple_example(tls_certificate_verification ARGS ${REGULAR_ARGS})
-# add_simple_example(metadata                     ARGS ${REGULAR_ARGS})
-# add_simple_example(prepared_statements          ARGS ${REGULAR_ARGS} "HGS")
-# add_simple_example(pipeline                     ARGS ${REGULAR_ARGS} "HGS")
-# add_simple_example(multi_function               ARGS ${REGULAR_ARGS})
-# add_simple_example(source_script                ARGS ${REGULAR_ARGS} ${CMAKE_CURRENT_SOURCE_DIR}/private/test_script.sql)
+# Simple
+add_simple_example(inserts                      ARGS ${REGULAR_ARGS} "John" "Doe" "HGS")
+add_simple_example(deletes                      ARGS ${REGULAR_ARGS} 20)
+add_simple_example(batch_inserts                ARGS ${SERVER_HOST}  PYTHON_RUNNER run_batch_inserts.py LIBS Boost::json)
+add_simple_example(batch_inserts_generic        ARGS ${SERVER_HOST}  PYTHON_RUNNER run_batch_inserts.py LIBS Boost::json)
+add_simple_example(patch_updates                ARGS ${SERVER_HOST}  PYTHON_RUNNER run_patch_updates.py)
+add_simple_example(dynamic_filters              ARGS ${SERVER_HOST}  PYTHON_RUNNER run_dynamic_filters.py)
+add_simple_example(disable_tls                  ARGS ${REGULAR_ARGS})
+add_simple_example(tls_certificate_verification ARGS ${REGULAR_ARGS})
+add_simple_example(metadata                     ARGS ${REGULAR_ARGS})
+add_simple_example(prepared_statements          ARGS ${REGULAR_ARGS} "HGS")
+add_simple_example(pipeline                     ARGS ${REGULAR_ARGS} "HGS")
+add_simple_example(multi_function               ARGS ${REGULAR_ARGS})
+add_simple_example(source_script                ARGS ${REGULAR_ARGS} ${CMAKE_CURRENT_SOURCE_DIR}/private/test_script.sql)
 
 # # UNIX sockets. Don't run the example on Windows machines
 # if (NOT WIN32)
