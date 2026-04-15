@@ -183,26 +183,7 @@ public:
         co_return {capy::error::canceled};
     }
 
-    capy::io_task<> with_connection_success(
-        connection_node& node,
-        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
-    )
-    {
-        // Run the user function
-        auto res = co_await fn(node.connection());
-
-        // Notify the connection task.
-        // TODO: I *think* we could save some notifications here
-        node.mark_as_collectable(res.should_reset());
-        node.notify_collectable();
-
-        // Done
-        co_return {res.error()};
-    }
-
-    capy::io_task<> with_connection(
-        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
-    )
+    capy::io_task<pooled_connection> get_connection()
     {
         // This loop guards us against possible race conditions
         // between waiting on the pending request timer and getting the
@@ -212,12 +193,12 @@ public:
             if (state_ == state_t::cancelled)
             {
                 // The pool was cancelled
-                co_return {error_code(client_errc::pool_cancelled)};
+                co_return {error_code(client_errc::pool_cancelled), {}};
             }
             else if ((co_await capy::this_coro::stop_token).stop_requested())
             {
                 // We were cancelled
-                co_return {capy::error::canceled};
+                co_return {capy::error::canceled, {}};
 
                 // TODO: do something useful with shared_st_.last_connect_diag
                 // maybe go down the debug logging path (like in Redis?)
@@ -228,7 +209,7 @@ public:
             if (node != nullptr)
             {
                 // We have a connection
-                co_return co_await with_connection_success(*node, fn);
+                co_return {{}, pooled_connection(*node, *this)};
             }
 
             // No luck. Record that we're waiting for a connection.

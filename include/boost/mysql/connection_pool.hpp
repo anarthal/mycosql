@@ -27,24 +27,200 @@ namespace mysql {
 
 namespace detail {
 class basic_pool_impl;
-}
+class connection_node;
+void return_connection(basic_pool_impl& pool, connection_node& node, bool should_reset);
+any_connection& get_connection(connection_node& node) noexcept;
+}  // namespace detail
 
-class with_connection_result
+/**
+ * \brief A proxy to a connection owned by a pool that returns it to the pool when destroyed.
+ * \details
+ * A `pooled_connection` behaves like to a `std::unique_ptr`: it has exclusive ownership of an
+ * \ref any_connection created by the pool. When destroyed, it returns the connection to the pool.
+ * A `pooled_connection` may own nothing. We say such a connection is invalid (`this->valid() == false`).
+ *
+ * This class is movable but not copyable.
+ *
+ * \par Object lifetimes
+ * While `*this` is alive, the \ref connection_pool internal data will be kept alive
+ * automatically. It's safe to destroy the `connection_pool` object before `*this`.
+ *
+ * \par Thread safety
+ * This object and the \ref any_connection object it may point to are **not thread safe**,
+ * even if the connection pool used to obtain them was constructed with
+ * \ref pool_params::thread_safe set to true.
+ *
+ * Functions that return the underlying connection to the pool
+ * cause a mutation on the pool state object. Calling such functions
+ * on objects obtained from the same pool
+ * is thread-safe only if the pool was constructed with \ref pool_params::thread_safe set to true.
+ *
+ * In other words, individual connections can't be shared between threads. Pools can
+ * be shared only if they're constructed with \ref pool_params::thread_safe set to true.
+ *
+ * - Distinct objects: safe if the \ref connection_pool that was used to obtain the objects
+ *   was created with \ref pool_params::thread_safe set to true. Otherwise, unsafe.
+ * - Shared objects: always unsafe.
+ */
+class pooled_connection
 {
-    error_code ec_;
-    bool should_reset_{true};
+#ifndef BOOST_MYSQL_DOXYGEN
+    friend struct detail::access;
+    friend class detail::basic_pool_impl;
+#endif
+
+    struct impl_t
+    {
+        detail::connection_node* node;
+        detail::basic_pool_impl* pool;
+    } impl_{};
+
+    pooled_connection(detail::connection_node& node, detail::basic_pool_impl& pool_impl) noexcept
+        : impl_{&node, &pool_impl}
+    {
+        BOOST_ASSERT(impl_.pool);
+    }
 
 public:
-    constexpr with_connection_result() = default;
-    constexpr with_connection_result(error_code ec, bool reset = true) noexcept
-        : ec_(ec), should_reset_(reset)
-    {
-    }
-    constexpr error_code error() const { return ec_; }
-    constexpr bool should_reset() const { return should_reset_; }
-};
+    /**
+     * \brief Constructs an invalid pooled connection.
+     * \details
+     * The resulting object is invalid (`this->valid() == false`).
+     *
+     * \par Exception safety
+     * No-throw guarantee.
+     */
+    pooled_connection() noexcept = default;
 
-inline constexpr with_connection_result dont_reset{{}, false};
+    /**
+     * \brief Move constructor.
+     * \details
+     * Transfers connection ownership from `other` to `*this`.
+     *
+     * After this function returns, if `other.valid() == true`, `this->valid() == true`.
+     * In any case, `other` will become invalid (`other.valid() == false`).
+     *
+     * \par Exception safety
+     * No-throw guarantee.
+     */
+    pooled_connection(pooled_connection&& other) noexcept : impl_(std::move(other.impl_)) {}
+
+    /**
+     * \brief Move assignment.
+     * \details
+     * If `this->valid()`, returns the connection owned by `*this` to the pool and marks
+     * it as pending reset (as if the destructor was called).
+     * It then transfers connection ownership from `other` to `*this`.
+     *
+     * After this function returns, if `other.valid() == true`, `this->valid() == true`.
+     * In any case, `other` will become invalid (`other.valid() == false`).
+     *
+     * \par Thread-safety
+     * May cause a mutation on the connection pool that `this` points to.
+     * Thread-safe for a shared pool only if it was constructed with
+     * \ref pool_params::thread_safe set to true.
+     *
+     * \par Exception safety
+     * No-throw guarantee.
+     */
+    inline pooled_connection& operator=(pooled_connection&& other) noexcept
+    {
+        if (valid())
+        {
+            detail::return_connection(*impl_.pool, *impl_.node, true);
+        }
+        impl_ = std::move(other.impl_);
+        return *this;
+    }
+
+#ifndef BOOST_MYSQL_DOXYGEN
+    pooled_connection(const pooled_connection&) = delete;
+    pooled_connection& operator=(const pooled_connection&) = delete;
+#endif
+
+    /**
+     * \brief Destructor.
+     * \details
+     * If `this->valid() == true`, returns the owned connection to the pool
+     * and marks it as pending reset. If your connection doesn't need to be reset
+     * (e.g. because you didn't mutate session state), use \ref return_without_reset.
+     *
+     * \par Thread-safety
+     * May cause a mutation on the connection pool that `this` points to.
+     * Thread-safe for a shared pool only if it was constructed with
+     * \ref pool_params::thread_safe set to true.
+     */
+    ~pooled_connection()
+    {
+        if (valid())
+            detail::return_connection(*impl_.pool, *impl_.node, true);
+    }
+
+    /**
+     * \brief Returns whether the object owns a connection or not.
+     * \par Exception safety
+     * No-throw guarantee.
+     */
+    bool valid() const noexcept { return impl_.pool != nullptr; }
+
+    /**
+     * \brief Retrieves the connection owned by this object.
+     * \par Preconditions
+     * The object should own a connection (`this->valid() == true`).
+     *
+     * \par Object lifetimes
+     * The returned reference is valid as long as `*this` or an object
+     * move-constructed or move-assigned from `*this` is alive.
+     *
+     * \par Exception safety
+     * No-throw guarantee.
+     */
+    any_connection& get() noexcept { return detail::get_connection(*impl_.node); }
+
+    /// \copydoc get
+    const any_connection& get() const noexcept { return detail::get_connection(*impl_.node); }
+
+    /// \copydoc get
+    any_connection* operator->() noexcept { return &get(); }
+
+    /// \copydoc get
+    const any_connection* operator->() const noexcept { return &get(); }
+
+    /**
+     * \brief Returns the owned connection to the pool and marks it as not requiring reset.
+     * \details
+     * Returns a connection to the pool and marks it as idle. This will
+     * skip the \ref any_connection::async_reset_connection call to wipe session state.
+     * \n
+     * This can provide a performance gain, but must be used with care. Failing to wipe
+     * session state can lead to resource leaks (prepared statements not being released),
+     * incorrect results and vulnerabilities (different logical operations interacting due
+     * to leftover state).
+     * \n
+     * Please read the documentation on \ref any_connection::async_reset_connection before
+     * calling this function. If in doubt, don't use it, and leave the destructor return
+     * the connection to the pool for you.
+     * \n
+     * When this function returns, `*this` will own nothing (`this->valid() == false`).
+     *
+     * \par Preconditions
+     * `this->valid() == true`
+     *
+     * \par Exception safety
+     * No-throw guarantee.
+     *
+     * \par Thread-safety
+     * Causes a mutation on the connection pool that `this` points to.
+     * Thread-safe for a shared pool only if it was constructed with
+     * \ref pool_params::thread_safe set to true.
+     */
+    void return_without_reset() noexcept
+    {
+        BOOST_ASSERT(valid());
+        detail::return_connection(*impl_.pool, *impl_.node, false);
+        impl_ = impl_t{};
+    }
+};
 
 /**
  * \brief A pool of connections of variable size.
@@ -127,6 +303,7 @@ class connection_pool
 
 #ifndef BOOST_MYSQL_DOXYGEN
     friend struct detail::access;
+    friend class pooled_connection;
 #endif
 
     BOOST_MYSQL_DECL
@@ -321,9 +498,7 @@ public:
      */
     capy::io_task<> run();
 
-    capy::io_task<> with_connection(
-        compat::function_ref<capy::task<with_connection_result>(any_connection&)>
-    );
+    capy::io_task<pooled_connection> get_connection();
 };
 
 }  // namespace mysql

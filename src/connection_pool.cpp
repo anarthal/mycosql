@@ -27,9 +27,12 @@ connection_pool::~connection_pool() = default;
 
 capy::io_task<> connection_pool::run() { return impl_->run(); }
 
-capy::io_task<> connection_pool::with_connection(
-    compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
-)
+capy::io_task<pooled_connection> connection_pool::get_connection() { return impl_->get_connection(); }
+
+void detail::return_connection(basic_pool_impl& pool, connection_node& node, bool should_reset)
 {
-    return impl_->with_connection(fn);
+    node.mark_as_collectable(should_reset);
+    node.notify_collectable();
 }
+
+any_connection& detail::get_connection(connection_node& node) noexcept { return node.connection(); }
