@@ -5,18 +5,11 @@
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
 
-#include <boost/asio/awaitable.hpp>
-#ifdef BOOST_ASIO_HAS_CO_AWAIT
-
 //[example_tls_certificate_verification
 
 /**
  * This example demonstrates how to set up TLS certificate verification
  * and, more generally, how to pass custom TLS options to any_connection.
- *
- * It uses C++20 coroutines. If you need, you can backport
- * it to C++11 by using callbacks, asio::yield_context
- * or sync functions instead of coroutines.
  *
  * This example uses the 'boost_mysql_examples' database, which you
  * can get by running db_setup.sql.
@@ -24,23 +17,25 @@
  * with a common name of "mysql".
  */
 
+#include <boost/mysql/any_address.hpp>
 #include <boost/mysql/any_connection.hpp>
-#include <boost/mysql/error_with_diagnostics.hpp>
-#include <boost/mysql/handshake_params.hpp>
+#include <boost/mysql/connect_params.hpp>
+#include <boost/mysql/diagnostics.hpp>
 #include <boost/mysql/results.hpp>
 
-#include <boost/asio/awaitable.hpp>
-#include <boost/asio/buffer.hpp>
-#include <boost/asio/co_spawn.hpp>
-#include <boost/asio/io_context.hpp>
-#include <boost/asio/ssl/context.hpp>
-#include <boost/asio/ssl/host_name_verification.hpp>
-#include <boost/asio/this_coro.hpp>
+#include <boost/capy/ex/run_async.hpp>
+#include <boost/capy/ex/this_coro.hpp>
+#include <boost/capy/task.hpp>
+#include <boost/corosio/io_context.hpp>
+#include <boost/corosio/tls_context.hpp>
 
+#include <exception>
 #include <iostream>
+#include <string>
 
 namespace mysql = boost::mysql;
-namespace asio = boost::asio;
+namespace corosio = boost::corosio;
+namespace capy = boost::capy;
 
 // The CA file that signed the server's certificate
 constexpr const char CA_PEM[] = R"%(-----BEGIN CERTIFICATE-----
@@ -67,61 +62,75 @@ OzBrmpfHEhF6NDU=
 )%";
 
 // The main coroutine
-asio::awaitable<void> coro_main(
-    std::string_view server_hostname,
-    std::string_view username,
-    std::string_view password
-)
+capy::task<> main_impl(std::string server_hostname, std::string username, std::string password)
 {
     //[section_connection_establishment_tls_options
-    // Create a SSL context, which contains TLS configuration options
-    asio::ssl::context ssl_ctx(asio::ssl::context::tls_client);
+    // Create a TLS context, which contains TLS configuration options.
+    corosio::tls_context tls_ctx;
 
     // Enable certificate verification. If the server's certificate
-    // is not valid or not signed by a trusted CA, async_connect will error.
-    ssl_ctx.set_verify_mode(asio::ssl::verify_peer);
+    // is not valid or not signed by a trusted CA, connect will error.
+    if (auto ec = tls_ctx.set_verify_mode(corosio::tls_verify_mode::require_peer))
+    {
+        std::cerr << "Error setting verify mode: " << ec << std::endl;
+        exit(1);
+    }
 
     // Load a trusted CA, which was used to sign the server's certificate.
     // This will allow the signature verification to succeed in our example.
     // You will have to run your MySQL server with the test certificates
     // located under $BOOST_MYSQL_ROOT/tools/ssl/
-    // If you want to use your system's trusted CAs, use
-    // ssl::context::set_default_verify_paths() instead of this function.
-    ssl_ctx.add_certificate_authority(asio::buffer(CA_PEM));
+    if (auto ec = tls_ctx.add_certificate_authority(CA_PEM))
+    {
+        std::cerr << "Error adding CA: " << ec << std::endl;
+        exit(1);
+    }
 
     // We expect the server certificate's common name to be "mysql".
-    // If it's not, the certificate will be rejected and handshake or connect will fail.
+    // If it's not, the certificate will be rejected and connect will fail.
     // Replace "mysql" by the common name you expect.
-    ssl_ctx.set_verify_callback(asio::ssl::host_name_verification("mysql"));
+    tls_ctx.set_hostname("mysql");
 
-    // Create a connection.
-    // We pass the context as the second argument to the connection's constructor.
+    // Create a connection. We pass the TLS context in any_connection_params.
     // Other TLS options can be also configured using this approach.
-    // We need to keep ssl_ctx alive as long as we use the connection.
-    mysql::any_connection conn(co_await asio::this_coro::executor, mysql::any_connection_params{&ssl_ctx});
+    // We need to keep tls_ctx alive as long as we use the connection.
+    mysql::any_connection conn(co_await capy::this_coro::executor, {.tls_ctx = tls_ctx});
 
     // The hostname, username, password and database to use
-    mysql::connect_params params;
-    params.server_address.emplace_host_and_port(std::string(server_hostname));
-    params.username = username;
-    params.password = password;
-    params.database = "boost_mysql_examples";
+    mysql::connect_params params{
+        .server_address = mysql::host_and_port(std::move(server_hostname)),
+        .username = std::move(username),
+        .password = std::move(password),
+        .database = "boost_mysql_examples",
+    };
 
     // Connect to the server. If certificate verification fails,
-    // async_connect will fail.
-    co_await conn.async_connect(params);
+    // connect will fail.
+    if (auto [ec, diag] = co_await conn.connect(params); ec)
+    {
+        std::cerr << "Error connecting: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
     //]
 
     // The connection can now be used normally
     mysql::results result;
-    co_await conn.async_execute("SELECT 'Hello world!'", result);
+    if (auto [ec, diag] = co_await conn.execute("SELECT 'Hello world!'", result); ec)
+    {
+        std::cerr << "Error executing query: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
     std::cout << result.rows().at(0).at(0) << std::endl;
 
-    // Notify the MySQL server we want to quit, then close the underlying connection.
-    co_await conn.async_close();
+    // Close the connection
+    if (auto [ec, diag] = co_await conn.close(); ec)
+    {
+        std::cerr << "Error closing connection: " << ec << ": " << diag.server_message() << std::endl;
+        exit(1);
+    }
 }
 
-void main_impl(int argc, char** argv)
+int main(int argc, char** argv)
 {
     if (argc != 4)
     {
@@ -129,61 +138,31 @@ void main_impl(int argc, char** argv)
         exit(1);
     }
 
-    // Create an I/O context, required by all I/O objects
-    asio::io_context ctx;
+    // The I/O context, required to run I/O operations.
+    corosio::io_context ctx;
 
-    // Launch our coroutine
-    asio::co_spawn(
-        ctx,
-        [=] { return coro_main(argv[3], argv[1], argv[2]); },
-        // If any exception is thrown in the coroutine body, rethrow it.
-        [](std::exception_ptr ptr) {
-            if (ptr)
+    // Launch the coroutine. If main_impl throws an exception,
+    // the error handler logs it and exits.
+    capy::run_async(
+        ctx.get_executor(),
+        []() {},
+        [](std::exception_ptr exc) {
+            try
             {
-                std::rethrow_exception(ptr);
+                std::rethrow_exception(exc);
             }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+            }
+            exit(1);
         }
-    );
+    )(main_impl(argv[3], argv[1], argv[2]));
 
-    // Calling run will actually execute the coroutine until completion
+    // Run until the coroutine completes
     ctx.run();
 
     std::cout << "Done\n";
 }
 
-int main(int argc, char** argv)
-{
-    try
-    {
-        main_impl(argc, argv);
-    }
-    catch (const boost::mysql::error_with_diagnostics& err)
-    {
-        // Some errors include additional diagnostics, like server-provided error messages.
-        // Security note: diagnostics::server_message may contain user-supplied values (e.g. the
-        // field value that caused the error) and is encoded using to the connection's character set
-        // (UTF-8 by default). Treat is as untrusted input.
-        std::cerr << "Error: " << err.what() << ", error code: " << err.code() << '\n'
-                  << "Server diagnostics: " << err.get_diagnostics().server_message() << std::endl;
-        return 1;
-    }
-    catch (const std::exception& err)
-    {
-        std::cerr << "Error: " << err.what() << std::endl;
-        return 1;
-    }
-}
-
 //]
-
-#else
-
-#include <iostream>
-
-int main()
-{
-    std::cout << "Sorry, your compiler doesn't have the required capabilities to run this example"
-              << std::endl;
-}
-
-#endif
