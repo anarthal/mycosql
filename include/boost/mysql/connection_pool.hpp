@@ -15,11 +15,15 @@
 #include <boost/mysql/detail/access.hpp>
 #include <boost/mysql/detail/config.hpp>
 
+#include <boost/capy/concept/io_awaitable.hpp>
 #include <boost/capy/ex/execution_context.hpp>
 #include <boost/capy/io_task.hpp>
+#include <boost/capy/task.hpp>
 #include <boost/compat/function_ref.hpp>
 
 #include <memory>
+#include <optional>
+#include <system_error>
 #include <utility>
 
 namespace boost {
@@ -29,22 +33,23 @@ namespace detail {
 class basic_pool_impl;
 }
 
-class with_connection_result
+class pooled_connection
 {
-    error_code ec_;
+    any_connection* conn_{};
+    std::error_code ec_;
     bool should_reset_{true};
 
 public:
-    constexpr with_connection_result() = default;
-    constexpr with_connection_result(error_code ec, bool reset = true) noexcept
-        : ec_(ec), should_reset_(reset)
-    {
-    }
-    constexpr error_code error() const { return ec_; }
-    constexpr bool should_reset() const { return should_reset_; }
+    explicit pooled_connection(any_connection& conn) noexcept : conn_(&conn) {}
+    explicit pooled_connection(std::error_code ec) noexcept : ec_(ec) {}
+    void set_should_reset(bool value) { should_reset_ = value; }
+    bool should_reset() const noexcept { return should_reset_; }
+    any_connection* operator->() const { return conn_; }
+    std::error_code error() const { return ec_; }
 };
 
-inline constexpr with_connection_result dont_reset{{}, false};
+template <class Callable>
+using with_connection_result_t = capy::awaitable_result_t<std::invoke_result_t<Callable, pooled_connection&>>;
 
 /**
  * \brief A pool of connections of variable size.
@@ -131,6 +136,8 @@ class connection_pool
 
     BOOST_MYSQL_DECL
     connection_pool(capy::execution_context& ctx, pool_params&& params, int);
+
+    capy::task<> with_connection_impl(compat::function_ref<capy::task<>(pooled_connection&)> fn);
 
 public:
     /**
@@ -321,9 +328,15 @@ public:
      */
     capy::io_task<> run();
 
-    capy::io_task<> with_connection(
-        compat::function_ref<capy::task<with_connection_result>(any_connection&)>
-    );
+    template <class Callable>
+    capy::task<with_connection_result_t<Callable>> with_connection(Callable&& cb)
+    {
+        std::optional<with_connection_result_t<Callable>> res;
+        co_await with_connection_impl([&res, &cb](pooled_connection& conn) -> capy::task<> {
+            res.emplace(co_await std::forward<Callable>(cb)(conn));
+        });
+        co_return std::move(*res);
+    }
 };
 
 }  // namespace mysql

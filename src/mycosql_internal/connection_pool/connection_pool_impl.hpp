@@ -35,6 +35,7 @@
 #include <cstddef>
 #include <list>
 #include <stop_token>
+#include <system_error>
 #include <utility>
 
 #include "mycosql_internal/connection_pool/connection_node.hpp"
@@ -183,26 +184,30 @@ public:
         co_return {capy::error::canceled};
     }
 
-    capy::io_task<> with_connection_success(
+    capy::task<> use_connection(std::error_code ec, compat::function_ref<capy::task<>(pooled_connection&)> fn)
+    {
+        pooled_connection conn(ec);
+        co_await fn(conn);
+    }
+
+    capy::task<> use_connection(
         connection_node& node,
-        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
+        compat::function_ref<capy::task<>(pooled_connection&)> fn
     )
     {
+        // Create the proxy
+        pooled_connection conn(node.connection());
+
         // Run the user function
-        auto res = co_await fn(node.connection());
+        co_await fn(conn);
 
         // Notify the connection task.
         // TODO: I *think* we could save some notifications here
-        node.mark_as_collectable(res.should_reset());
+        node.mark_as_collectable(conn.should_reset());
         node.notify_collectable();
-
-        // Done
-        co_return {res.error()};
     }
 
-    capy::io_task<> with_connection(
-        compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
-    )
+    capy::io_task<connection_node*> get_connection()
     {
         // This loop guards us against possible race conditions
         // between waiting on the pending request timer and getting the
@@ -212,12 +217,12 @@ public:
             if (state_ == state_t::cancelled)
             {
                 // The pool was cancelled
-                co_return {error_code(client_errc::pool_cancelled)};
+                co_return {error_code(client_errc::pool_cancelled), nullptr};
             }
             else if ((co_await capy::this_coro::stop_token).stop_requested())
             {
                 // We were cancelled
-                co_return {capy::error::canceled};
+                co_return {capy::error::canceled, nullptr};
 
                 // TODO: do something useful with shared_st_.last_connect_diag
                 // maybe go down the debug logging path (like in Redis?)
@@ -228,7 +233,7 @@ public:
             if (node != nullptr)
             {
                 // We have a connection
-                co_return co_await with_connection_success(*node, fn);
+                co_return {std::error_code(), node};
             }
 
             // No luck. Record that we're waiting for a connection.
@@ -241,6 +246,15 @@ public:
             // Record that we're no longer pending
             exit_request_pending();
         }
+    }
+
+    capy::task<> with_connection_impl(compat::function_ref<capy::task<>(pooled_connection&)> fn)
+    {
+        auto [ec, node] = co_await get_connection();
+        if (ec)
+            co_await use_connection(ec, fn);
+        else
+            co_await use_connection(*node, fn);
     }
 
     // std::list<node_type>& nodes() noexcept { return all_conns_; }

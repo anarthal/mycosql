@@ -79,13 +79,18 @@ capy::io_task<std::string> get_employee_details(mysql::connection_pool& pool, st
     // The connection is available inside the callback and is returned
     // to the pool when the callback completes.
     //]
-    std::string response;
-    auto [ec] = co_await pool.with_connection(
-        [&](mysql::any_connection& conn) -> capy::task<mysql::with_connection_result> {
+    auto response = co_await pool.with_connection(
+        [&](mysql::pooled_connection& conn) -> capy::task<std::string> {
+            if (auto ec = conn.error())
+            {
+                std::cerr << "Error getting connection: " << ec << std::endl;
+                co_return "ERROR";
+            }
+
             //[tutorial_connection_pool_use
             // Use the connection normally to query the database.
             mysql::static_results<mysql::pfr_by_name<employee>> result;
-            if (auto [ec, diag] = co_await conn.execute(
+            if (auto [ec, diag] = co_await conn->execute(
                     mysql::with_params(
                         "SELECT first_name, last_name FROM employee WHERE id = {}",
                         employee_id
@@ -95,31 +100,24 @@ capy::io_task<std::string> get_employee_details(mysql::connection_pool& pool, st
                 ec)
             {
                 std::cerr << "Error executing query: " << ec << ": " << diag.server_message() << std::endl;
-                response = "ERROR";
-                co_return {};
+                co_return "ERROR";
             }
             //]
 
             // Compose the message to be sent back to the client
             if (result.rows().empty())
             {
-                response = "NOT_FOUND";
-                co_return {};
+                co_return "NOT_FOUND";
             }
             else
             {
                 const auto& emp = result.rows()[0];
-                response = emp.first_name + ' ' + emp.last_name;
-                co_return {};
+                co_return emp.first_name + ' ' + emp.last_name;
             }
+
+            conn.set_should_reset(false);
         }
     );
-
-    if (ec)
-    {
-        std::cerr << "Error getting connection: " << ec << std::endl;
-        response = "ERROR";
-    }
 
     // When the callback returns, the connection is returned
     // to the pool, so it can be re-used.

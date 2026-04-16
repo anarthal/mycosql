@@ -27,9 +27,7 @@ connection_pool::~connection_pool() = default;
 
 capy::io_task<> connection_pool::run() { return impl_->run(); }
 
-capy::io_task<> connection_pool::with_connection(
-    compat::function_ref<capy::task<with_connection_result>(any_connection&)> fn
-)
+capy::task<> connection_pool::with_connection_impl(compat::function_ref<capy::task<>(pooled_connection&)> fn)
 {
-    return impl_->with_connection(fn);
+    return impl_->with_connection_impl(fn);
 }
